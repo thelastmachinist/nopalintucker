@@ -224,13 +224,12 @@ def chat(messages, emit=print):
 
 
 def work_ticket(ticket, worker, emit=print):
-    prior = [{k: f[k] for k in ("id", "claim", "quote", "source_url", "event_date", "reviewed")}
-             for f in db.list_findings(ticket["id"])]
+    prior = [{k: f[k] for k in ("id", "claim", "event_date", "reviewed")} for f in db.list_findings(ticket["id"])]
     prompt = (f"Ticket #{ticket['id']} [{ticket['kind']}] {ticket['title']}\n\n{ticket['body']}\n\n"
               f"This ticket is ALREADY CLAIMED for you: don't call claim_ticket. Use worker=\"{worker}\" and "
               f"ticket_id={ticket['id']} in your tool calls.\n"
-              + (f"Findings already filed on this ticket (reviewed=0 means nobody has checked them and they may be "
-                 f"wrong; verify against primary sources instead of repeating them):\n{json.dumps(prior, default=str)}"
+              + (f"Claims already filed on this ticket (reviewed=0 means nobody has checked them; they may be wrong). "
+                 f"Don't re-file them; find primary sources yourself:\n{json.dumps(prior, default=str)}"
                  if prior else "No findings filed on this ticket yet."))
     minutes = int(os.environ.get("TF_LOCAL_TICKET_MINUTES", "30"))
     answer = asyncio.run(_run([{"role": "user", "content": prompt}], WORKER_SYSTEM, emit,

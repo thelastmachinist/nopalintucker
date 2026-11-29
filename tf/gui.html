@@ -169,6 +169,7 @@ dialog::backdrop{background:#0008}
     <label>Local model (Ollama name)</label><input id="s_TF_LOCAL_MODEL" placeholder="hf.co/llmfan46/gemma-4-12B-it-uncensored-heretic-GGUF:Q4_K_M">
     <div class="row"><div><label>Keep local model loaded for</label><input id="s_TF_LOCAL_KEEPALIVE" placeholder="15m  (-1 = always, 0 = unload right away)"></div>
     <div><label>Local context (tokens)</label><input id="s_TF_LOCAL_CTX" placeholder="8192"></div></div>
+    <label>Extra original-publisher channels (comma-separated; e.g. a guest's own show)</label><input id="s_TF_PRIMARY_CHANNELS" placeholder="Martyr Made, ...">
     <label>CourtListener token (free at courtlistener.com)</label><input id="s_COURTLISTENER_TOKEN" type="password" autocomplete="off">
     <label>FEC API key (optional; DEMO_KEY otherwise)</label><input id="s_FEC_API_KEY" type="password" autocomplete="off">
     <label>User-Agent for SEC/archive requests</label><input id="s_TF_USER_AGENT" placeholder="tuckerfile-research/0.1">
@@ -281,10 +282,12 @@ async function saveFinding(){
   await api('/api/findings',{ticket_id:$('#nf_t').value||null, claim:$('#nf_c').value, quote:$('#nf_q').value, source_url:$('#nf_u').value, timestamp:$('#nf_ts').value, event_date:$('#nf_date').value, confidence:$('#nf_conf').value});
   $('#dlg').close(); toast('finding saved'); loadFindings();
 }
+async function retractFinding(id){ const why = prompt('Why retract finding #'+id+'? (kept for the record, hidden from the timeline)'); if(why===null) return;
+  await api(`/api/findings/${id}/retract`,{reason:why||'retracted'}); toast('finding #'+id+' retracted'); loadFindings(); }
 async function reviewFinding(id){ await api(`/api/findings/${id}/review`,{reviewed:true}); toast('finding #'+id+' reviewed'); loadFindings(); }
 async function loadFindings(){
   const f = await api('/api/findings');
-  $('#ftable').innerHTML = '<tr><th>#</th><th>Claim</th><th>Quote</th><th>Source</th><th>Conf.</th><th>By</th></tr>' + f.map(x=>`<tr><td>${x.id}<br><span class="meta">t${x.ticket_id||'-'}</span></td><td>${esc(x.claim)}${x.reviewed===0?`<br><span class="pill">unreviewed</span> <a href="#" onclick="reviewFinding(${x.id});return false">mark reviewed</a>`:''}${x.quote_check==='verified'?' <span class="pill">quote verified</span>':''}</td><td>${x.quote?'<i>“'+esc(x.quote)+'”</i>':''}</td><td><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')}</span></td><td>${esc(x.confidence)}</td><td class="meta">${esc(x.added_by||'')}</td></tr>`).join('');
+  $('#ftable').innerHTML = '<tr><th>#</th><th>Claim</th><th>Quote</th><th>Source</th><th>Conf.</th><th>By</th></tr>' + f.map(x=>`<tr><td>${x.id}<br><span class="meta">t${x.ticket_id||'-'}</span></td><td>${esc(x.claim)}${x.reviewed===0?`<br><span class="pill">unreviewed</span> <a href="#" onclick="reviewFinding(${x.id});return false">mark reviewed</a>`:''}${x.quote_check==='verified'?' <span class="pill">quote verified</span>':''} · <a href="#" onclick="retractFinding(${x.id});return false">retract</a></td><td>${x.quote?'<i>“'+esc(x.quote)+'”</i>':''}</td><td><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')}</span></td><td>${esc(x.confidence)}</td><td class="meta">${esc(x.added_by||'')}</td></tr>`).join('');
 }
 
 // collect
@@ -360,7 +363,7 @@ async function runAgent(tid){
 function agentOn(id){ $('#dlg').close(); document.querySelector('nav button[data-tab=agent]').click(); runAgent(id); }
 
 // settings
-const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
+const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','TF_PRIMARY_CHANNELS','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
 async function loadSettings(){ const s=await api('/api/settings'); if($('#apauto')) $('#apauto').checked = !!s.TF_AUTOPILOT_AUTOSTART; SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
 async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
 async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }

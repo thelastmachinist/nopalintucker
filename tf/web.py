@@ -20,7 +20,7 @@ app = Flask(__name__)
 SETTINGS_PATH = os.path.join(db.DATA, "settings.json")
 SETTING_KEYS = ["ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "TF_WORKER", "TF_USER_AGENT", "TF_MODEL",
                 "TF_LOCAL_MODEL", "TF_LOCAL_KEEPALIVE", "TF_LOCAL_CTX", "TF_AUTOPILOT_AUTOSTART",
-                "TF_AUTOPILOT_NEW", "TF_AUTOPILOT_DAILY_NEW"]
+                "TF_AUTOPILOT_NEW", "TF_AUTOPILOT_DAILY_NEW", "TF_PRIMARY_CHANNELS"]
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY"}
 
 
@@ -357,6 +357,12 @@ def api_autopilot_action(action):
         autopilot.stop()
         return jsonify({"ok": True})
     return jsonify({"error": "unknown action"}), 400
+
+
+@app.post("/api/findings/<int:fid>/retract")
+def api_finding_retract(fid):
+    db.retract_finding(fid, (request.json or {}).get("reason") or "retracted in the GUI")
+    return jsonify({"ok": True})
 
 
 @app.post("/api/findings/<int:fid>/review")

@@ -19,6 +19,29 @@ MAX = int(os.environ.get("TF_TOOL_CHARS", "12000"))
 MAX_CHILDREN = 5
 MAX_DEPTH = 4
 
+# Channels that originally publish the subject's own words (his shows, his networks, his employers). Quoting a person
+# from a video on any other channel needs an explicit, visible override. Add guests' own shows etc. via TF_PRIMARY_CHANNELS.
+PRIMARY_CHANNELS = ["Tucker Carlson", "Tucker Carlson Network", "TCN", "Fox News", "Fox News Channel", "FOX News",
+                    "Fox Business", "The Daily Caller", "Daily Caller", "MSNBC", "CNN", "PBS", "C-SPAN", "NBC News",
+                    "CBS News", "ABC News", "Fox News Archive"]
+
+
+def primary_channels():
+    extra = [c.strip() for c in os.environ.get("TF_PRIMARY_CHANNELS", "").split(",") if c.strip()]
+    return [c.lower() for c in PRIMARY_CHANNELS + extra]
+
+
+def _video_channel(url):
+    base = re.sub(r"(&t=\d+s|#start/.*)$", "", url)
+    row = db.connect().execute("select kind, meta from sources where url in (?, ?)", (url, base)).fetchone()
+    if not row or row["kind"] not in ("youtube", "podcast", "media"):
+        return None, False
+    try:
+        meta = json.loads(row["meta"] or "{}")
+    except ValueError:
+        meta = {}
+    return meta.get("channel") or "", True
+
 
 def _out(obj):
     s = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
@@ -135,12 +158,31 @@ def verify_quote(source_url, quote):
 
 
 def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: int = 0, quote: str = "",
-                timestamp: str = "", confidence: str = "medium", worker: str = "mcp") -> str:
+                timestamp: str = "", confidence: str = "medium", worker: str = "mcp",
+                original_publisher_reason: str = "") -> str:
     """Record a cited finding; it goes straight onto the Record timeline. source_url must be a primary source (clip,
     transcript, archived page, filing), ideally the timestamped link from search_archive. event_date = when it was said or
     happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words copied from
     the source; it is checked against the source text and rejected if it isn't there. Separate what was said (quote)
     from interpretation (claim)."""
+    # primary sources only for what people said on video
+    channel, is_video = _video_channel(source_url)
+    note = ""
+    if is_video and channel is not None and channel.lower() not in primary_channels():
+        if not original_publisher_reason.strip():
+            return (f"rejected: this video is from the channel {channel!r}, which isn't a known original publisher "
+                    f"(the subject's shows/networks). Commentary and reaction channels are not primary sources. Find the "
+                    f"original upload with youtube_search (look at the channel name) and collect_video that instead. Only "
+                    f"if {channel!r} really is the original publisher (e.g. the guest's own show), call add_finding "
+                    f"again with original_publisher_reason explaining why.")
+        confidence = "low"
+        note = f" [video channel: {channel}; marked original publisher because: {original_publisher_reason.strip()[:200]}]"
+    # no duplicates
+    norm = lambda s: re.sub(r"[^a-z0-9 ]", "", (s or "").lower())
+    for f in db.list_findings(limit=5000):
+        if (re.sub(r"(&t=\d+s|#start/.*)$", "", f["source_url"]) == re.sub(r"(&t=\d+s|#start/.*)$", "", source_url)
+                and difflib.SequenceMatcher(None, norm(f["claim"]), norm(claim)).ratio() > 0.85):
+            return f"rejected: finding #{f['id']} already records this from the same source"
     check = verify_quote(source_url, quote) if quote else None
     if check == "mismatch":
         return ("rejected: that quote isn't in the source text. Copy the exact words from read_source/search_archive "
@@ -151,8 +193,8 @@ def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: in
             return (f"rejected: the claim puts \"{phrase}\" in quotation marks, but those words are not in the source. "
                     "Use the exact words, or drop the quotation marks and paraphrase.")
     try:
-        fid = db.add_finding(claim, source_url, ticket_id or None, timestamp or None, quote or None, confidence, worker,
-                             event_date or None, reviewed=False, quote_check=check)
+        fid = db.add_finding(claim + note, source_url, ticket_id or None, timestamp or None, quote or None, confidence,
+                             worker, event_date or None, reviewed=False, quote_check=check)
     except ValueError as e:
         return f"rejected: {e}"
     note = "" if event_date else " (undated: add event_date with date_finding so it lands on the timeline)"

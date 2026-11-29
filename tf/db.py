@@ -86,6 +86,8 @@ def connect():
         con.execute("alter table findings add column quote_check text")
     if "reviewed" not in cols:     # 1 = a human filed or checked it; 0 = machine-made, not yet reviewed
         con.execute("alter table findings add column reviewed integer default 1")
+    if "retracted" not in cols:    # hidden from the Record and from workers; kept for the audit trail
+        con.execute("alter table findings add column retracted text")
     con.commit()
     return con
 
@@ -218,6 +220,12 @@ def set_finding_date(fid, event_date):
     con.commit()
 
 
+def retract_finding(fid, reason):
+    con = connect()
+    con.execute("update findings set retracted=? where id=?", ((reason or "retracted").strip(), fid))
+    con.commit()
+
+
 def mark_reviewed(fid, reviewed=True):
     con = connect()
     con.execute("update findings set reviewed=? where id=?", (1 if reviewed else 0, fid))
@@ -241,9 +249,9 @@ def ticket_depth(tid):
 def list_findings(ticket_id=None, limit=500):
     con = connect()
     if ticket_id:
-        rows = con.execute("select * from findings where ticket_id=? order by id", (ticket_id,)).fetchall()
+        rows = con.execute("select * from findings where ticket_id=? and retracted is null order by id", (ticket_id,)).fetchall()
     else:
-        rows = con.execute("select * from findings order by id desc limit ?", (limit,)).fetchall()
+        rows = con.execute("select * from findings where retracted is null order by id desc limit ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 

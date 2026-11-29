@@ -24,6 +24,8 @@ The nopalintucker sandbox must be running (Start menu > **nopalintucker**). Its 
 ## Rules
 
 - No source, no finding. Quotes are exact words. Interpretation goes in the claim, not the quote.
+- Primary sources only: quote people from the original publisher's upload, never a commentary or reaction video.
+  `add_finding` rejects videos from channels that aren't known original publishers unless you give `original_publisher_reason`.
 - Keep context. A guest's words aren't the host's unless he endorses them; say whether he pushed back.
 - Public record only: no personal contact details, home addresses, family members, private accounts, or private individuals.
 - `certs`, `rdap` and `subdomains` are for organization domains only.

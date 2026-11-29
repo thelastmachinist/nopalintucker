@@ -63,7 +63,7 @@ def _base_url(u):
 
 def build_data():
     con = db.connect()
-    findings = [dict(r) for r in con.execute("select * from findings where claim is not null order by id")]
+    findings = [dict(r) for r in con.execute("select * from findings where claim is not null and retracted is null order by id")]
     sources = {r["url"]: dict(r) for r in con.execute("select url, title, kind, published from sources")}
     summaries = {r["era"]: dict(r) for r in con.execute("select * from record_sections")}
 

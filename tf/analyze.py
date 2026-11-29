@@ -153,5 +153,6 @@ def timeline():
     con = db.connect()
     rows = con.execute(
         "select f.id, f.claim, f.source_url, f.timestamp, f.confidence, s.published from findings f"
-        " left join sources s on s.url = f.source_url order by coalesce(s.published, f.timestamp, '')").fetchall()
+        " left join sources s on s.url = f.source_url where f.retracted is null"
+        " order by coalesce(f.event_date, s.published, f.timestamp, '')").fetchall()
     return [dict(r) for r in rows]
