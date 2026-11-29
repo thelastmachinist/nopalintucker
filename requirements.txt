@@ -1,0 +1,9 @@
+anthropic>=1.0
+requests
+beautifulsoup4
+yt-dlp[default,curl-cffi]
+feedparser
+spacy>=3.7
+pillow
+# transcription: NVIDIA Parakeet via onnx-asr (needs ffmpeg). faster-whisper is an optional fallback.
+onnx-asr[cpu,hub]
