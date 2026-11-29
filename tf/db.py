@@ -82,7 +82,11 @@ def connect():
     cols = {r[1] for r in con.execute("pragma table_info(findings)")}
     if "event_date" not in cols:  # when it happened / was said: YYYY, YYYY-MM or YYYY-MM-DD
         con.execute("alter table findings add column event_date text")
-        con.commit()
+    if "quote_check" not in cols:  # verified | unchecked (mismatched quotes are rejected at the door)
+        con.execute("alter table findings add column quote_check text")
+    if "reviewed" not in cols:     # 1 = a human filed or checked it; 0 = machine-made, not yet reviewed
+        con.execute("alter table findings add column reviewed integer default 1")
+    con.commit()
     return con
 
 
@@ -187,7 +191,7 @@ DATE_RX = __import__("re").compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 
 def add_finding(claim, source_url, ticket_id=None, timestamp=None, quote=None, confidence="medium", added_by="anon",
-                event_date=None):
+                event_date=None, reviewed=True, quote_check=None):
     """The one rule of the project: no source, no finding."""
     if not source_url or not (source_url.startswith("http://") or source_url.startswith("https://")):
         raise ValueError("findings need a primary-source URL (http/https). No source, no finding.")
@@ -197,10 +201,10 @@ def add_finding(claim, source_url, ticket_id=None, timestamp=None, quote=None, c
         raise ValueError("event_date must be YYYY, YYYY-MM or YYYY-MM-DD (when it was said or happened)")
     con = connect()
     cur = con.execute(
-        "insert into findings(uid,ticket_id,claim,source_url,timestamp,quote,confidence,added_by,added_at,event_date)"
-        " values(?,?,?,?,?,?,?,?,?,?)",
+        "insert into findings(uid,ticket_id,claim,source_url,timestamp,quote,confidence,added_by,added_at,event_date,"
+        "reviewed,quote_check) values(?,?,?,?,?,?,?,?,?,?,?,?)",
         (new_uid(), ticket_id, claim, source_url, timestamp, quote, confidence, added_by, now(),
-         (event_date or "").strip() or None),
+         (event_date or "").strip() or None, 1 if reviewed else 0, quote_check),
     )
     con.commit()
     return cur.lastrowid
@@ -212,6 +216,26 @@ def set_finding_date(fid, event_date):
     con = connect()
     con.execute("update findings set event_date=? where id=?", (event_date.strip(), fid))
     con.commit()
+
+
+def mark_reviewed(fid, reviewed=True):
+    con = connect()
+    con.execute("update findings set reviewed=? where id=?", (1 if reviewed else 0, fid))
+    con.commit()
+
+
+def count_children(parent_id):
+    return connect().execute("select count(*) from tickets where parent_id=?", (parent_id,)).fetchone()[0]
+
+
+def ticket_depth(tid):
+    depth, cur = 0, tid
+    con = connect()
+    while cur and depth < 20:
+        row = con.execute("select parent_id from tickets where id=?", (cur,)).fetchone()
+        cur = row["parent_id"] if row else None
+        depth += 1
+    return depth
 
 
 def list_findings(ticket_id=None, limit=500):

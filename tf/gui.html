@@ -140,6 +140,17 @@ dialog::backdrop{background:#0008}
 <!-- AGENT -->
 <section id="agent">
   <div class="panel">
+    <div class="row" style="align-items:center"><div style="flex:3"><h3 style="margin:0">Autopilot</h3>
+      <p class="muted" style="margin:4px 0 0">The local model works the queue on its own, forever: claim a ticket, research it, file cited findings,
+      resolve it, wipe its memory, next. When the queue runs dry it writes new tickets for the Record's gaps. Everything it files is marked
+      <i>unreviewed</i>, and quotes are checked against the source text.</p></div>
+      <div style="flex:0;display:flex;gap:8px"><button class="btn" id="apstart" onclick="apAction('start')">Start</button>
+      <button class="btn ghost" id="apstop" onclick="apAction('stop')">Stop</button></div></div>
+    <div class="row" style="margin-top:10px" id="apstats"></div>
+    <label style="margin-top:12px"><input type="checkbox" id="apauto" onchange="apAuto(this.checked)"> Start autopilot automatically whenever the sandbox starts</label>
+    <pre id="aplog" class="muted" style="margin-top:10px">not running</pre>
+  </div>
+  <div class="panel">
     <p style="margin-top:0">A worker claims a ticket, digs through the archive with the tools (over MCP), files cited findings, and opens new tickets for what it can't crack. <b>Local model</b> runs on your GPU inside the sandbox, free. <b>Claude (API)</b> uses your API key and bills it.</p>
     <div class="row"><div><label>Specific ticket # (optional)</label><input id="aticket" type="number" placeholder="next open ticket"></div>
     <div><label>Engine</label><select id="aengine"><option value="local">local model (GPU)</option><option value="claude">Claude (API key)</option></select></div>
@@ -203,7 +214,7 @@ async function api(url, body){
 function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',3500); }
 
 // tabs
-const loaders = {record:()=>{ const f=$('#recframe'); if(!f.src) f.src='/record'; else f.contentWindow.location.reload(); }, board:loadBoard, collect:()=>{loadTools();loadJobs()}, search:loadSources, findings:loadFindings, analysis:loadAnalysis, settings:loadSettings, agent:()=>{}};
+const loaders = {agent:()=>{apPoll()}, record:()=>{ const f=$('#recframe'); if(!f.src) f.src='/record'; else f.contentWindow.location.reload(); }, board:loadBoard, collect:()=>{loadTools();loadJobs()}, search:loadSources, findings:loadFindings, analysis:loadAnalysis, settings:loadSettings, agent:()=>{}};
 $('#nav').onclick = e => { const b=e.target.closest('button'); if(!b) return;
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.tab));
@@ -270,9 +281,10 @@ async function saveFinding(){
   await api('/api/findings',{ticket_id:$('#nf_t').value||null, claim:$('#nf_c').value, quote:$('#nf_q').value, source_url:$('#nf_u').value, timestamp:$('#nf_ts').value, event_date:$('#nf_date').value, confidence:$('#nf_conf').value});
   $('#dlg').close(); toast('finding saved'); loadFindings();
 }
+async function reviewFinding(id){ await api(`/api/findings/${id}/review`,{reviewed:true}); toast('finding #'+id+' reviewed'); loadFindings(); }
 async function loadFindings(){
   const f = await api('/api/findings');
-  $('#ftable').innerHTML = '<tr><th>#</th><th>Claim</th><th>Quote</th><th>Source</th><th>Conf.</th><th>By</th></tr>' + f.map(x=>`<tr><td>${x.id}<br><span class="meta">t${x.ticket_id||'-'}</span></td><td>${esc(x.claim)}</td><td>${x.quote?'<i>“'+esc(x.quote)+'”</i>':''}</td><td><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')}</span></td><td>${esc(x.confidence)}</td><td class="meta">${esc(x.added_by||'')}</td></tr>`).join('');
+  $('#ftable').innerHTML = '<tr><th>#</th><th>Claim</th><th>Quote</th><th>Source</th><th>Conf.</th><th>By</th></tr>' + f.map(x=>`<tr><td>${x.id}<br><span class="meta">t${x.ticket_id||'-'}</span></td><td>${esc(x.claim)}${x.reviewed===0?`<br><span class="pill">unreviewed</span> <a href="#" onclick="reviewFinding(${x.id});return false">mark reviewed</a>`:''}${x.quote_check==='verified'?' <span class="pill">quote verified</span>':''}</td><td>${x.quote?'<i>“'+esc(x.quote)+'”</i>':''}</td><td><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')}</span></td><td>${esc(x.confidence)}</td><td class="meta">${esc(x.added_by||'')}</td></tr>`).join('');
 }
 
 // collect
@@ -349,9 +361,26 @@ function agentOn(id){ $('#dlg').close(); document.querySelector('nav button[data
 
 // settings
 const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
-async function loadSettings(){ const s=await api('/api/settings'); SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
+async function loadSettings(){ const s=await api('/api/settings'); if($('#apauto')) $('#apauto').checked = !!s.TF_AUTOPILOT_AUTOSTART; SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
 async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
 async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }
+
+// autopilot
+let apTimer=null;
+async function apPoll(){
+  clearTimeout(apTimer);
+  try{ const s = await fetch('/api/autopilot').then(r=>r.json());
+    $('#apstats').innerHTML = [['status', s.running? s.phase : 'stopped'], ['working on', s.current? '#'+s.current.id+' '+s.current.title : '—'],
+      ['done', s.done], ['stuck', s.stuck], ['new tickets', s.created], ['errors', s.errors]]
+      .map(([k,v])=>`<div><label>${k}</label><div>${esc(v)}</div></div>`).join('');
+    $('#aplog').textContent = (s.log||[]).join('\n') || 'not running';
+    $('#aplog').scrollTop = $('#aplog').scrollHeight;
+    $('#apstart').disabled = s.running; $('#apstop').disabled = !s.running;
+  }catch(e){}
+  if(document.querySelector('nav button.on')?.dataset.tab==='agent') apTimer = setTimeout(apPoll, 3000);
+}
+async function apAction(a){ await api('/api/autopilot/'+a,{}); toast('autopilot: '+a); apPoll(); }
+async function apAuto(on){ await api('/api/settings',{TF_AUTOPILOT_AUTOSTART: on?'on':''}); toast(on?'will start with the sandbox':'manual start only'); }
 
 // record
 async function compileRecord(){

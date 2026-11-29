@@ -41,9 +41,18 @@ tickets, findings and archived sources. Answer concisely.
 """ + RULES
 
 WORKER_SYSTEM = """You are a research worker inside nopalintucker, a crowdsourced public-records investigation into \
-Tucker Carlson's career. Work exactly one ticket: research it with the tools, file each solid result with add_finding \
-(primary-source URL and event_date, when it was said or happened, required: findings become the master timeline), open child tickets (create_ticket with parent_id) for anything you can't resolve, and \
-finish by calling resolve_ticket with status done or stuck and a short summary.
+Tucker Carlson's career. Your findings become the Record, a master timeline. Work exactly ONE ticket, then stop.
+
+How to research:
+1. Check what's already here: search_archive (regex) and list_sources.
+2. Find primary sources: web_search, youtube_search, news_search, tv_news_search, wikipedia (for leads and dates).
+3. Collect them so they're citeable: collect_video (gets a timestamped transcript), collect_page, wayback_lookup.
+4. Read the actual text: search_archive / read_source. Only quote words you have seen in the source text.
+5. File each solid fact with add_finding: claim, source_url (the timestamped link when there is one), event_date
+   (when it was said or happened), exact quote, confidence. One fact per finding. If add_finding rejects a quote,
+   copy the exact words from read_source and try again.
+6. Anything you can't resolve: create_ticket with parent_id set to this ticket. Small and specific.
+7. Finish with resolve_ticket: "done" with a one-paragraph summary, or "stuck" saying what's missing.
 """ + RULES
 
 
@@ -68,14 +77,36 @@ def status():
 
 # ------------------------------------------------------------------ tool calling
 
-def _ollama_chat(messages, tools=None):
+def ctx():
+    # 32K fits fully on a 12 GB card with this model (Gemma 4's sliding-window attention keeps the cache small)
+    return int(os.environ.get("TF_LOCAL_CTX", "32768"))
+
+
+def _budget_trim(msgs, tool_tokens):
+    """Keep the conversation inside the context window: shrink the OLDEST tool results first, never the system
+    prompt, the task, or the latest results. Otherwise Ollama silently drops the start (the rules and the ticket)."""
+    limit = int(ctx() * 0.75) - tool_tokens
+    est = lambda: sum(len(str(m.get("content") or "")) for m in msgs) // 3
+    i = 2
+    while est() > limit and i < len(msgs) - 3:
+        m = msgs[i]
+        if m.get("role") in ("tool", "user") and i > 1 and len(str(m.get("content") or "")) > 600:
+            c = str(m["content"])
+            m["content"] = c[:400] + f"\n[... older result trimmed to save memory; {len(c)} chars originally]"
+        i += 1
+    return msgs
+
+
+def _ollama_chat(messages, tools=None, fmt=None):
     body = {"model": model(), "messages": messages, "stream": False, "keep_alive": keep_alive(),
-            "options": {"num_ctx": int(os.environ.get("TF_LOCAL_CTX", "8192")), "temperature": 0.3},
+            "options": {"num_ctx": ctx(), "temperature": 0.3},
             # Gemma 4 "thinks" by default: thousands of hidden tokens per answer, sometimes leaving no answer at
             # all within the context. Off unless TF_LOCAL_THINK=true.
             "think": os.environ.get("TF_LOCAL_THINK", "false").lower() == "true"}
     if tools:
         body["tools"] = tools
+    if fmt:
+        body["format"] = fmt
     r = requests.post(f"http://{OLLAMA}/api/chat", json=body, timeout=900)
     if r.status_code >= 400:
         raise LocalLLMError(r.text[:500])
@@ -121,7 +152,9 @@ async def _run(messages, system, emit, max_steps=15):
             sys_msg = system if native else system + "\n\n" + _text_tool_prompt(tool_defs)
             msgs = [{"role": "system", "content": sys_msg}] + list(messages)
 
+            tool_tokens = len(json.dumps(tool_defs)) // 3 if native else 0
             for _ in range(max_steps):
+                _budget_trim(msgs, tool_tokens)
                 try:
                     msg = await asyncio.to_thread(_ollama_chat, msgs, tool_defs if native else None)
                 except LocalLLMError as e:
@@ -151,7 +184,9 @@ async def _run(messages, system, emit, max_steps=15):
                         text = "\n".join(getattr(b, "text", "") for b in getattr(res, "content", []) or [])
                     except Exception as e:
                         text = f"tool error: {e}"
-                    text = text[:12000]
+                    cap = int(os.environ.get("TF_LOCAL_TOOL_CHARS", "6000"))
+                    if len(text) > cap:
+                        text = text[:cap] + f"\n[... cut at {cap} chars; narrow the query or page with read_source]"
                     if native:
                         msgs.append({"role": "tool", "tool_name": name, "content": text})
                     else:
@@ -168,7 +203,8 @@ def work_ticket(ticket, worker, emit=print):
     prompt = (f"Ticket #{ticket['id']} [{ticket['kind']}] {ticket['title']}\n\n{ticket['body']}\n\n"
               f"Existing findings: {json.dumps(db.list_findings(ticket['id']), default=str) or 'none'}\n"
               f"Use worker=\"{worker}\" and ticket_id={ticket['id']} in your tool calls.")
-    answer = asyncio.run(_run([{"role": "user", "content": prompt}], WORKER_SYSTEM, emit, max_steps=30))
+    answer = asyncio.run(_run([{"role": "user", "content": prompt}], WORKER_SYSTEM, emit,
+                              max_steps=int(os.environ.get("TF_LOCAL_MAX_STEPS", "40"))))
     emit(f"🤖 {answer[:600]}")
     t = db.get_ticket(ticket["id"])
     if t["status"] == "claimed":

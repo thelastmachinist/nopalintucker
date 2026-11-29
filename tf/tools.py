@@ -2,19 +2,32 @@
 and every model (the local one, Claude via the plugin) reaches them through MCP.
 
 Every function takes plain JSON-able args and returns a string, so any model can use it.
-The scope rules live here in code where it matters (e.g. no finding without a source URL),
-not only in prompts.
+The rules that matter are enforced here in code, not only in prompts:
+  - no finding without a primary-source URL and a date check
+  - a quote must actually appear in the source text when we can check it
+  - findings made through these tools (i.e. by models) are marked unreviewed
+  - child tickets are capped so an unattended loop can't explode the queue
 """
+import difflib
 import json
+import os
+import re
 
 from . import analyze, db, osint
 
-MAX = 12000
+MAX = int(os.environ.get("TF_TOOL_CHARS", "12000"))
+MAX_CHILDREN = 5
+MAX_DEPTH = 4
 
 
 def _out(obj):
     s = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
     return s if len(s) <= MAX else s[:MAX] + f"\n... [truncated; {len(s)} chars total, narrow the query]"
+
+
+def _source_id(url):
+    row = db.connect().execute("select id, text_path from sources where url=?", (url,)).fetchone()
+    return (row["id"], bool(row["text_path"])) if row else (None, False)
 
 
 # ------------------------------------------------------------------ tickets
@@ -31,10 +44,30 @@ def get_ticket(ticket_id: int) -> str:
     return _out({"ticket": t, "findings": db.list_findings(ticket_id)} if t else f"no ticket #{ticket_id}")
 
 
+def _similar_open_ticket(title):
+    """Near-identical title among open/claimed tickets. Different numbers (part 2, 2019 vs 2020, ep 87) = different ticket."""
+    norm = lambda s: re.sub(r"[^a-z0-9 ]", "", s.lower())
+    nums = lambda s: set(re.findall(r"\d+", s))
+    for t in db.list_tickets(limit=5000):
+        if (t["status"] in ("open", "claimed") and nums(t["title"]) == nums(title)
+                and difflib.SequenceMatcher(None, norm(t["title"]), norm(title)).ratio() > 0.88):
+            return t
+    return None
+
+
 def create_ticket(title: str, body: str, kind: str = "question", priority: int = 2, parent_id: int = 0,
                   worker: str = "mcp") -> str:
     """Open a new ticket for something unresolved. Make the body self-contained: what's known, links, exactly what's needed.
-    kind: question, collect, verify, transcribe, research. priority: 1 urgent, 2 normal, 3 whenever."""
+    kind: question, collect, verify, transcribe, research. priority: 1 urgent, 2 normal, 3 whenever.
+    parent_id: the ticket this came out of (max 5 children per ticket, 4 levels deep)."""
+    if parent_id:
+        if db.count_children(parent_id) >= MAX_CHILDREN:
+            return f"rejected: ticket #{parent_id} already has {MAX_CHILDREN} child tickets; finish or resolve instead"
+        if db.ticket_depth(parent_id) >= MAX_DEPTH:
+            return "rejected: ticket chain is too deep; note the open question in your resolution instead"
+    dup = _similar_open_ticket(title)
+    if dup:
+        return f"rejected: ticket #{dup['id']} already covers this ({dup['title']!r})"
     return f"ticket #{db.create_ticket(title, body, kind, priority, worker, parent_id or None)} created"
 
 
@@ -55,22 +88,63 @@ def resolve_ticket(ticket_id: int, status: str, resolution: str) -> str:
 # ------------------------------------------------------------------ findings
 
 def list_findings(ticket_id: int = 0, limit: int = 100) -> str:
-    """List cited findings (claim, quote, source_url, timestamp, confidence), newest first, optionally for one ticket."""
+    """List cited findings (claim, quote, source_url, event_date, confidence), newest first, optionally for one ticket."""
     return _out(db.list_findings(ticket_id or None, limit=limit))
+
+
+def _words(s):
+    s = re.sub(r"\[[0-9?:]+\]", " ", s or "")
+    return re.findall(r"[a-z0-9']+", s.lower().replace("’", "'"))
+
+
+def verify_quote(source_url, quote):
+    """'verified' if the quote's words appear in the source text, 'mismatch' if we have the text and they don't,
+    'unchecked' if there's no text to check against. Fuzzy on purpose: auto-captions are messy."""
+    if not quote:
+        return None
+    base = re.sub(r"(&t=\d+s|#start/.*)$", "", source_url)
+    con = db.connect()
+    row = con.execute("select text_path from sources where url in (?, ?) and text_path is not null", (source_url, base)).fetchone()
+    text = None
+    if row and row["text_path"] and os.path.exists(row["text_path"]):
+        text = open(row["text_path"], encoding="utf-8", errors="replace").read()
+    elif "youtube.com" not in base and "youtu.be" not in base:
+        try:
+            path = osint._fetch_page_text(base, "qc_" + base)
+            if path:
+                text = open(path, encoding="utf-8", errors="replace").read()
+                db.upsert_source(base, "web", base, None, path, {})
+        except Exception:
+            text = None
+    if not text:
+        return "unchecked"
+    q, t = _words(quote), _words(text)
+    if len(q) < 4:
+        return "verified" if " ".join(q) in " ".join(t) else "mismatch"
+    grams = lambda w, n=3: {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
+    qg = grams(q)
+    hit = len(qg & grams(t)) / max(1, len(qg))
+    return "verified" if hit >= 0.8 else "mismatch"
 
 
 def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: int = 0, quote: str = "",
                 timestamp: str = "", confidence: str = "medium", worker: str = "mcp") -> str:
     """Record a cited finding; it goes straight onto the Record timeline. source_url must be a primary source (clip,
     transcript, archived page, filing), ideally the timestamped link from search_archive. event_date = when it was said or
-    happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words only.
-    Separate what was said (quote) from interpretation (claim)."""
+    happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words copied from
+    the source; it is checked against the source text and rejected if it isn't there. Separate what was said (quote)
+    from interpretation (claim)."""
+    check = verify_quote(source_url, quote) if quote else None
+    if check == "mismatch":
+        return ("rejected: that quote isn't in the source text. Copy the exact words from read_source/search_archive "
+                "(or leave quote empty and describe it in the claim).")
     try:
         fid = db.add_finding(claim, source_url, ticket_id or None, timestamp or None, quote or None, confidence, worker,
-                             event_date or None)
+                             event_date or None, reviewed=False, quote_check=check)
     except ValueError as e:
         return f"rejected: {e}"
-    return f"finding #{fid} saved" + ("" if event_date else " (undated: add event_date with date_finding so it lands on the timeline)")
+    note = "" if event_date else " (undated: add event_date with date_finding so it lands on the timeline)"
+    return f"finding #{fid} saved (quote {check})" + note if check else f"finding #{fid} saved" + note
 
 
 def date_finding(finding_id: int, event_date: str) -> str:
@@ -99,24 +173,24 @@ def record_overview() -> str:
 # ------------------------------------------------------------------ archive
 
 def search_archive(pattern: str, kind: str = "") -> str:
-    """Case-insensitive regex search over every transcript and saved page. Each hit has a link that opens at the timestamp.
-    kind filters by source type: youtube, tvnews, podcast, wayback, web, media."""
+    """Case-insensitive regex search over every transcript and saved page in the archive. Each hit has a link that opens
+    at the timestamp. kind filters by source type: youtube, tvnews, podcast, wayback, web, media."""
     try:
-        return _out(analyze.search(pattern, kind or None, limit=60))
+        return _out(analyze.search(pattern, kind or None, limit=40))
     except Exception as e:
         return f"search error: {e}"
 
 
 def list_sources(kind: str = "", query: str = "") -> str:
     """List archived sources (id, kind, title, date, url, has_text). query matches title or URL."""
-    rows = db.list_sources(kind or None, query or None, limit=80)
+    rows = db.list_sources(kind or None, query or None, limit=60)
     return _out([{"id": r["id"], "kind": r["kind"], "title": r["title"], "date": r["published"], "url": r["url"],
                   "has_text": bool(r["text_path"])} for r in rows])
 
 
-def read_source(source_id: int, start_line: int = 0, n_lines: int = 120) -> str:
-    """Read a slice of a source's transcript or text (max 400 lines per call)."""
-    return _out(analyze.read_text(source_id, start_line, min(n_lines, 400)) or "no text for that source")
+def read_source(source_id: int, start_line: int = 0, n_lines: int = 100) -> str:
+    """Read a slice of a source's transcript or text (max 300 lines per call). Page through long ones with start_line."""
+    return _out(analyze.read_text(source_id, start_line, min(n_lines, 300)) or "no text for that source")
 
 
 def top_entities(label: str = "", limit: int = 40) -> str:
@@ -134,19 +208,99 @@ def extract_entities() -> str:
     return f"processed {analyze.ner()} sources"
 
 
-# ------------------------------------------------------------------ collectors
+# ------------------------------------------------------------------ discovery (find sources)
+
+def _safe(fn, *a, **k):
+    try:
+        return _out(fn(*a, **k))
+    except Exception as e:
+        return f"error: {type(e).__name__}: {e}"
+
+
+def web_search(query: str, max_results: int = 8) -> str:
+    """Search the web for primary sources (videos, transcripts, articles, filings). Then collect what you find with
+    collect_video / collect_page so it's in the archive and citeable."""
+    return _safe(osint.web_search, query, max_results)
+
+
+def news_search(query: str, max_results: int = 8) -> str:
+    """Search news coverage (with dates). Good for leads; prefer citing the primary source the article points to."""
+    return _safe(osint.news_search, query, max_results)
+
+
+def youtube_search(query: str, limit: int = 8) -> str:
+    """Search YouTube for videos (full episodes, interviews, clips). Then collect_video the right one."""
+    return _safe(osint.youtube_search, query, limit)
+
+
+def wikipedia(title: str) -> str:
+    """Pull a Wikipedia article's text into the archive (then search_archive / read_source it). Use it for leads and
+    dates; cite the primary sources it references where possible."""
+    return _safe(osint.wikipedia, title)
+
+
+# ------------------------------------------------------------------ collection (typed wrappers for small models)
+
+def collect_video(url: str, transcribe: bool = True) -> str:
+    """Pull one video (YouTube or any yt-dlp-supported site) into the archive with a timestamped transcript: captions
+    first, local Parakeet transcription if captions aren't available. Returns the source id to read_source."""
+    try:
+        rows = osint.youtube(url, limit=1, subs=True, transcribe=transcribe)
+    except Exception as e:
+        return f"error: {type(e).__name__}: {e}"
+    out = []
+    for r in rows:
+        sid, has_text = _source_id(r["url"])
+        out.append({**r, "source_id": sid, "has_transcript": has_text})
+    return _out(out or "nothing collected; check the URL")
+
+
+def collect_page(url: str) -> str:
+    """Save a web page's text into the archive (article, transcript page, press release). Returns the source id."""
+    try:
+        osint.page(url)
+    except Exception as e:
+        return f"error: {type(e).__name__}: {e}"
+    sid, has_text = _source_id(url)
+    return _out({"url": url, "source_id": sid, "has_text": has_text})
+
+
+def preserve_page(url: str) -> str:
+    """Save a page to the Wayback Machine now, so the evidence can't disappear. Cite the snapshot URL it returns."""
+    return _safe(osint.preserve, url)
+
+
+def wayback_lookup(url_pattern: str, frm: str = "", to: str = "", limit: int = 50, fetch: bool = False) -> str:
+    """Find archived copies of old or deleted pages (e.g. 'dailycaller.com/2011/*'). frm/to = YYYY. fetch=true saves their text."""
+    return _safe(osint.wayback, url_pattern, frm or None, to or None, limit, fetch)
+
+
+def tv_news_search(query: str, rows: int = 25) -> str:
+    """Search the Internet Archive TV News Archive (cable news broadcasts, e.g. Tucker Carlson Tonight), e.g.
+    query='title:("Tucker Carlson Tonight") AND date:[2019-01-01 TO 2019-01-31]'."""
+    return _safe(osint.tvnews, query, "TV-FOXNEWSW", rows)
+
+
+def court_search(query: str) -> str:
+    """Search court dockets and opinions (CourtListener; needs COURTLISTENER_TOKEN)."""
+    return _safe(osint.courts, query)
+
+
+def filings_search(query: str) -> str:
+    """Search SEC filings full text (companies, investors, officers)."""
+    return _safe(osint.edgar, query)
+
 
 def list_collectors() -> str:
-    """Describe every OSINT collector and its arguments (use with run_collector)."""
+    """Describe every other collector and its arguments (use with run_collector)."""
     import inspect
     return _out({n: {"args": str(inspect.signature(f)), "doc": (f.__doc__ or "").strip().splitlines()[0]}
                  for n, f in osint.TOOLS.items() if n not in ("exif", "keyframes")})
 
 
 def run_collector(tool: str, args_json: str = "{}") -> str:
-    """Pull new public material into the archive with a collector (see list_collectors), e.g.
-    tool="youtube", args_json='{"url": "https://www.youtube.com/watch?v=...", "subs": true, "transcribe": true}'.
-    certs/rdap/subdomains are for organization domains only."""
+    """Run any collector by name with JSON args (see list_collectors): podcast, transcribe, gdelt, nonprofits, fec,
+    littlesis, wikidata, certs/rdap/subdomains (organization domains only), etc."""
     fn = osint.TOOLS.get(tool)
     if not fn or tool in ("exif", "keyframes"):
         return f"unknown collector {tool!r}; see list_collectors"
@@ -160,4 +314,6 @@ def run_collector(tool: str, args_json: str = "{}") -> str:
 ALL = [list_tickets, get_ticket, create_ticket, claim_ticket, resolve_ticket,
        list_findings, add_finding, date_finding, timeline, record_overview,
        search_archive, list_sources, read_source, top_entities, mentions, extract_entities,
+       web_search, news_search, youtube_search, wikipedia,
+       collect_video, collect_page, preserve_page, wayback_lookup, tv_news_search, court_search, filings_search,
        list_collectors, run_collector]

@@ -82,6 +82,29 @@ The sandbox runs [`gemma-4-12B-it-uncensored-heretic`](https://huggingface.co/ll
 
 The model uses about 9 GB of VRAM while loaded. If another app needs the card, lower the keep-alive.
 
+## Autopilot (the local model, running forever)
+
+Agent tab, **Autopilot > Start**, or tick "start automatically whenever the sandbox starts". From then on:
+
+```
+claim ticket ─▶ search web/YouTube/news/archive ─▶ collect + transcribe ─▶ read ─▶ file cited findings ─▶ resolve
+     ▲                                                                                                    │
+     └──────────────────── fresh memory (new conversation; the database is the only memory) ◀─────────────┘
+queue empty? ─▶ read the Record, write up to 3 new tickets for its gaps (max 40/day) ─▶ continue
+```
+
+Guardrails for running unattended:
+- **Quotes are checked** against the source text (fuzzy, to allow for captions). A quote that isn't there is rejected.
+- **Machine findings are marked "unreviewed"** on the Record until a person clicks "mark reviewed" (Findings tab).
+  The Record has a "Reviewed by a person only" filter for anything you publish.
+- Child tickets are capped (5 per ticket, 4 levels deep), near-duplicate tickets are rejected, and errors mark a ticket
+  "stuck" for a human instead of stopping the loop. The Record's era summaries are recompiled every 10 tickets.
+- It runs at 32K context, fully on the GPU (about 9.3 GB). Old tool results are trimmed so the ticket and rules always stay in view.
+
+Its tools (29 over MCP) include `web_search`, `news_search`, `youtube_search`, `wikipedia`, `collect_video` (with
+Parakeet transcription), `collect_page`, `preserve_page`, `wayback_lookup`, `tv_news_search`, `court_search` and
+`filings_search`, on top of the ticket, finding, archive and Record tools. CLI: `python harness.py autopilot`.
+
 ## Claude plugin (Claude Code / desktop app)
 
 This repo is also a Claude Code plugin marketplace. The plugin connects Claude to the sandbox's MCP

@@ -1,5 +1,6 @@
 anthropic>=1.0
 requests
+ddgs
 flask
 mcp>=2.3
 beautifulsoup4

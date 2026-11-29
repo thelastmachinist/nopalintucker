@@ -118,9 +118,8 @@ def make_tools(worker, ticket_id):
             confidence: low, medium or high.
         """
         try:
-            fid = db.add_finding(claim, source_url, ticket_id, timestamp or None, quote or None, confidence, worker,
-                                 event_date or None)
-            return f"finding #{fid} saved"
+            from . import tools as T
+            return T.add_finding(claim, source_url, event_date, ticket_id, quote, timestamp, confidence, worker)
         except ValueError as e:
             return f"rejected: {e}"
 

@@ -19,7 +19,8 @@ from . import analyze, board, db, osint
 app = Flask(__name__)
 SETTINGS_PATH = os.path.join(db.DATA, "settings.json")
 SETTING_KEYS = ["ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "TF_WORKER", "TF_USER_AGENT", "TF_MODEL",
-                "TF_LOCAL_MODEL", "TF_LOCAL_KEEPALIVE", "TF_LOCAL_CTX"]
+                "TF_LOCAL_MODEL", "TF_LOCAL_KEEPALIVE", "TF_LOCAL_CTX", "TF_AUTOPILOT_AUTOSTART",
+                "TF_AUTOPILOT_NEW", "TF_AUTOPILOT_DAILY_NEW"]
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY"}
 
 
@@ -338,6 +339,32 @@ def api_finding_date(fid):
     return jsonify({"ok": True})
 
 
+@app.get("/api/autopilot")
+def api_autopilot():
+    from . import autopilot
+    return jsonify(autopilot.status())
+
+
+@app.post("/api/autopilot/<action>")
+def api_autopilot_action(action):
+    from . import autopilot, local_llm
+    if action == "start":
+        st = local_llm.status()
+        if not st["ollama"] or not st["pulled"]:
+            return jsonify({"error": f"local model not ready: {st}"}), 400
+        return jsonify({"started": autopilot.start()})
+    if action == "stop":
+        autopilot.stop()
+        return jsonify({"ok": True})
+    return jsonify({"error": "unknown action"}), 400
+
+
+@app.post("/api/findings/<int:fid>/review")
+def api_finding_review(fid):
+    db.mark_reviewed(fid, bool((request.json or {}).get("reviewed", True)))
+    return jsonify({"ok": True})
+
+
 @app.get("/board")
 def board_page():
     return send_file(board.build())
@@ -357,5 +384,12 @@ def index():
 def serve(host="127.0.0.1", port=8765):
     load_settings()
     db.connect()
+    if os.environ.get("TF_AUTOPILOT_AUTOSTART", "").lower() in ("1", "true", "yes", "on"):
+        from . import autopilot
+
+        def _later():  # give Ollama and the MCP server a moment to come up
+            time.sleep(20)
+            autopilot.start()
+        threading.Thread(target=_later, daemon=True).start()
     print(f"nopalintucker GUI on http://{host}:{port}")
     app.run(host=host, port=port, threaded=True, debug=False)

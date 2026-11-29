@@ -116,6 +116,7 @@ def main():
     a.add_argument("--worker")
     a.add_argument("--engine", choices=["local", "claude"], default="local")
 
+    sub.add_parser("autopilot", help="run the local model on the queue forever (Ctrl+C to stop)")
     rc = sub.add_parser("record", help="build the Record (timeline article) snapshot")
     rc.add_argument("--compile", action="store_true", help="have the local model write era summaries first")
 
@@ -219,6 +220,13 @@ def main():
         else:
             from tf import agent
             agent.loop(args.worker, args.kind, args.once, args.ticket)
+
+    elif args.cmd == "autopilot":
+        from tf import autopilot
+        try:
+            autopilot.run()
+        except KeyboardInterrupt:
+            print("stopped")
 
     elif args.cmd == "record":
         from tf import record

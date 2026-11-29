@@ -581,6 +581,52 @@ def keyframes(video, threshold=0.4):
 
 
 # ======================================================================
+# Discovery: web, news and YouTube search, Wikipedia (finding primary sources to collect)
+# ======================================================================
+
+def web_search(query, max_results=8):
+    """General web search (DuckDuckGo via ddgs, no API key). Use it to find primary sources, then collect them."""
+    from ddgs import DDGS
+    res = DDGS().text(query, max_results=int(max_results))
+    return [{"title": r.get("title"), "url": r.get("href"), "snippet": (r.get("body") or "")[:300]} for r in res]
+
+
+def news_search(query, max_results=8):
+    """News article search (DuckDuckGo News): recent and archived coverage with dates."""
+    from ddgs import DDGS
+    res = DDGS().news(query, max_results=int(max_results))
+    return [{"title": r.get("title"), "url": r.get("url") or r.get("href"), "date": (r.get("date") or "")[:10],
+             "source": r.get("source"), "snippet": (r.get("body") or "")[:300]} for r in res]
+
+
+def youtube_search(query, limit=8):
+    """Search YouTube (via yt-dlp). Returns video URLs, channels, durations and dates; collect one with youtube()."""
+    import yt_dlp
+    with yt_dlp.YoutubeDL(_ydl_opts(extract_flat=True)) as y:
+        info = y.extract_info(f"ytsearch{int(limit)}:{query}", download=False)
+    return [{"url": f"https://www.youtube.com/watch?v={e.get('id')}", "title": e.get("title"),
+             "channel": e.get("channel"), "duration_min": round((e.get("duration") or 0) / 60),
+             "date": e.get("upload_date")} for e in info.get("entries", [])]
+
+
+def wikipedia(title):
+    """Fetch a Wikipedia article's plain text into the archive (searchable). Good for timelines and leads to sources;
+    cite the primary sources it points to, not Wikipedia itself, where you can."""
+    r = _get("https://en.wikipedia.org/w/api.php", params={
+        "action": "query", "prop": "extracts|info", "explaintext": 1, "inprop": "url", "redirects": 1,
+        "titles": title, "format": "json"}).json()
+    page = next(iter(r["query"]["pages"].values()))
+    if "missing" in page:
+        return [{"error": f"no Wikipedia article titled {title!r}; try web_search"}]
+    path = os.path.join(TEXT_DIR, _safe("wiki_" + page["title"]) + ".txt")
+    open(path, "w", encoding="utf-8").write(page.get("extract", ""))
+    url = page.get("fullurl") or f"https://en.wikipedia.org/wiki/{urllib.parse.quote(page['title'])}"
+    db.upsert_source(url, "web", f"Wikipedia: {page['title']}", time.strftime("%Y-%m-%d"), path, {})
+    return [{"url": url, "title": page["title"], "chars": len(page.get("extract", "")),
+             "next": "search_archive or read_source to read it"}]
+
+
+# ======================================================================
 # registry
 # ======================================================================
 
@@ -591,4 +637,5 @@ TOOLS = {
     "edgar": edgar, "nonprofits": nonprofits, "fec": fec_committees, "littlesis": littlesis, "wikidata": wikidata,
     "certs": certs, "rdap": rdap, "subdomains": subdomains,
     "exif": exif, "keyframes": keyframes,
+    "web_search": web_search, "news_search": news_search, "youtube_search": youtube_search, "wikipedia": wikipedia,
 }

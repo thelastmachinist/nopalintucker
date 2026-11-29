@@ -80,6 +80,7 @@ def build_data():
             "domain": urllib.parse.urlparse(f["source_url"]).netloc.replace("www.", ""),
             "timestamp": f["timestamp"], "confidence": f["confidence"] or "medium", "ticket_id": f["ticket_id"],
             "added_by": f["added_by"], "source_title": src.get("title"), "source_kind": src.get("kind"),
+            "reviewed": f.get("reviewed", 1) != 0, "quote_check": f.get("quote_check"),
         }
         if iso:
             e.update(date=iso, precision=prec, date_label=_pretty_date(iso, prec), date_from=date_from)
@@ -256,6 +257,7 @@ blockquote{margin:8px 0;padding:6px 14px;border-left:3px solid var(--line);font:
 .meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin-top:8px}
 .meta a{color:var(--accent)}
 .badge{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:1px 7px;border-radius:9px;border:1px solid}
+.b-rev{color:var(--mute);border-color:var(--mute);border-style:dashed}.b-qv{color:var(--hi);border-color:var(--hi);text-transform:none}
 .b-high{color:var(--hi);border-color:var(--hi)}.b-medium{color:var(--md);border-color:var(--md)}.b-low{color:var(--lo);border-color:var(--lo)}
 .notice{background:var(--soft);border-radius:8px;padding:12px 16px;font-size:14px;color:var(--mute);margin:10px 0 20px}
 ol.refs{font-size:14px;padding-left:28px}ol.refs li{margin:0 0 6px;word-break:break-word}ol.refs a{color:var(--ink)}
@@ -264,12 +266,12 @@ ol.refs{font-size:14px;padding-left:28px}ol.refs li{margin:0 0 6px;word-break:br
 """
 
 JS = """
-const q=document.getElementById('q'), conf=document.getElementById('conf');
-function apply(){const t=(q.value||'').toLowerCase(), c=conf.value;
+const q=document.getElementById('q'), conf=document.getElementById('conf'), rv=document.getElementById('revonly');
+function apply(){const t=(q.value||'').toLowerCase(), c=conf.value, r=rv&&rv.checked;
  document.querySelectorAll('ol.tl>li').forEach(li=>{const okc = c==='all' || (c==='high' && li.dataset.c==='high') || (c==='medium' && li.dataset.c!=='low');
-  li.classList.toggle('hidden', !(okc && (!t || li.textContent.toLowerCase().includes(t))));});
+  li.classList.toggle('hidden', !(okc && (!r || li.dataset.r==='1') && (!t || li.textContent.toLowerCase().includes(t))));});
  document.querySelectorAll('.year').forEach(y=>{let n=y.nextElementSibling; y.classList.toggle('hidden', n && [...n.children].every(li=>li.classList.contains('hidden')));});}
-q&&q.addEventListener('input',apply); conf&&conf.addEventListener('change',apply);
+q&&q.addEventListener('input',apply); conf&&conf.addEventListener('change',apply); rv&&rv.addEventListener('change',apply);
 """
 
 
@@ -288,10 +290,12 @@ def _entry_html(e):
     ts = f" at {esc(e['timestamp'])}" if e.get("timestamp") and ":" in (e.get("timestamp") or "") else ""
     src = esc(e["source_title"] or e["domain"])
     ticket = f"<span>ticket #{e['ticket_id']}</span>" if e.get("ticket_id") else ""
-    return (f'<li id="f{e["id"]}" data-c="{esc(e["confidence"])}" class="c-{esc(e["confidence"])}">'
+    rev = "" if e.get("reviewed", True) else '<span class="badge b-rev" title="Filed by a model; not yet checked by a person">unreviewed</span>'
+    qv = '<span class="badge b-qv" title="The quote was found in the source text">quote verified</span>' if e.get("quote_check") == "verified" else ""
+    return (f'<li id="f{e["id"]}" data-c="{esc(e["confidence"])}" data-r="{1 if e.get("reviewed", True) else 0}" class="c-{esc(e["confidence"])}">'
             f'<div class="date">{when}</div><div class="card"><p class="claim">{esc(e["claim"])}</p>{quote}'
             f'<div class="meta"><a href="{esc(e["url"])}" target="_blank" rel="noopener">{src}</a>{ts}'
-            f'<span class="badge b-{esc(e["confidence"])}">{esc(e["confidence"])}</span>'
+            f'<span class="badge b-{esc(e["confidence"])}">{esc(e["confidence"])}</span>{qv}{rev}'
             f'<span>finding #{e["id"]}</span>{ticket}</div></div></li>')
 
 
@@ -342,7 +346,8 @@ def render(data=None):
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(TITLE)}</title><style>{CSS}</style></head>
 <body><div class="wrap"><nav class="toc"><h4>Contents</h4>{toc}
 <div class="tools"><input id="q" placeholder="Filter the record…"><select id="conf"><option value="all">All confidence levels</option>
-<option value="medium">Medium and high</option><option value="high">High only</option></select></div></nav>
+<option value="medium">Medium and high</option><option value="high">High only</option></select>
+<label style="font-size:13px;color:var(--mute)"><input type="checkbox" id="revonly"> Reviewed by a person only</label></div></nav>
 <main><header class="top"><h1>{esc(TITLE)}</h1><div class="byline">Compiled from {data["total"]} cited findings · last built {data["built"]}</div></header>
 {main}</main></div><script>{JS}</script></body></html>"""
 
