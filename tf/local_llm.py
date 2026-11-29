@@ -42,7 +42,7 @@ tickets, findings and archived sources. Answer concisely.
 
 WORKER_SYSTEM = """You are a research worker inside nopalintucker, a crowdsourced public-records investigation into \
 Tucker Carlson's career. Work exactly one ticket: research it with the tools, file each solid result with add_finding \
-(primary-source URL required), open child tickets (create_ticket with parent_id) for anything you can't resolve, and \
+(primary-source URL and event_date, when it was said or happened, required: findings become the master timeline), open child tickets (create_ticket with parent_id) for anything you can't resolve, and \
 finish by calling resolve_ticket with status done or stuck and a short summary.
 """ + RULES
 
@@ -70,7 +70,10 @@ def status():
 
 def _ollama_chat(messages, tools=None):
     body = {"model": model(), "messages": messages, "stream": False, "keep_alive": keep_alive(),
-            "options": {"num_ctx": int(os.environ.get("TF_LOCAL_CTX", "8192")), "temperature": 0.3}}
+            "options": {"num_ctx": int(os.environ.get("TF_LOCAL_CTX", "8192")), "temperature": 0.3},
+            # Gemma 4 "thinks" by default: thousands of hidden tokens per answer, sometimes leaving no answer at
+            # all within the context. Off unless TF_LOCAL_THINK=true.
+            "think": os.environ.get("TF_LOCAL_THINK", "false").lower() == "true"}
     if tools:
         body["tools"] = tools
     r = requests.post(f"http://{OLLAMA}/api/chat", json=body, timeout=900)

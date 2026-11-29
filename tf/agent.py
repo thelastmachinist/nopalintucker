@@ -22,8 +22,9 @@ organizations and money around his media ventures. A particular focus is documen
 rhetoric, conspiracy theories and the people he amplifies, accurately and with full context.
 
 You work one ticket at a time. Rules:
-1. No source, no finding. Every finding needs a primary-source URL (broadcast clip, transcript, archived \
-page, court filing, corporate/nonprofit filing). Add a timestamp for audio/video. Quote exactly; never \
+1. No source, no finding. Every finding needs a primary-source URL and an event_date (when it was said or \
+happened), because findings make up the Record, the master timeline. Sources: broadcast clip, transcript, archived \
+page, court filing, corporate/nonprofit filing. Add a timestamp for audio/video. Quote exactly; never \
 paraphrase inside the quote field.
 2. Be fair and precise. Separate what was said (quote) from your interpretation (claim). Include the \
 surrounding context when it changes the meaning. If a guest said it and Carlson didn't push back, say \
@@ -104,18 +105,21 @@ def make_tools(worker, ticket_id):
             return f"collector error: {type(e).__name__}: {e}"
 
     @beta_tool
-    def add_finding(claim: str, source_url: str, quote: str = "", timestamp: str = "", confidence: str = "medium") -> str:
-        """Record a cited finding on the current ticket.
+    def add_finding(claim: str, source_url: str, event_date: str = "", quote: str = "", timestamp: str = "",
+                    confidence: str = "medium") -> str:
+        """Record a cited finding on the current ticket. It goes onto the Record timeline.
 
         Args:
             claim: One or two sentences: what this shows, stated carefully.
             source_url: Primary-source URL (ideally the timestamped link from search_archive).
+            event_date: When it was said or happened: YYYY-MM-DD (or YYYY-MM / YYYY). Not today's date.
             quote: Exact words, if it's a quote.
             timestamp: HH:MM:SS for audio/video, or a date.
             confidence: low, medium or high.
         """
         try:
-            fid = db.add_finding(claim, source_url, ticket_id, timestamp or None, quote or None, confidence, worker)
+            fid = db.add_finding(claim, source_url, ticket_id, timestamp or None, quote or None, confidence, worker,
+                                 event_date or None)
             return f"finding #{fid} saved"
         except ValueError as e:
             return f"rejected: {e}"

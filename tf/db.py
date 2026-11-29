@@ -56,6 +56,13 @@ create table if not exists findings(
   added_by text,
   added_at real
 );
+create table if not exists record_sections(
+  era text primary key,                  -- era key from tf/record.py
+  summary text,                          -- model-compiled prose, every sentence cites [#finding_id]
+  finding_ids text,                      -- json list of the findings it was compiled from
+  model text,
+  compiled_at real
+);
 create table if not exists entities(
   source_id integer,
   label text,
@@ -71,6 +78,11 @@ def connect():
     con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    # migrations (the schema grew after people already had databases)
+    cols = {r[1] for r in con.execute("pragma table_info(findings)")}
+    if "event_date" not in cols:  # when it happened / was said: YYYY, YYYY-MM or YYYY-MM-DD
+        con.execute("alter table findings add column event_date text")
+        con.commit()
     return con
 
 
@@ -171,20 +183,35 @@ def set_status(tid, status, resolution=None):
 
 # ---------------------------------------------------------------- findings
 
-def add_finding(claim, source_url, ticket_id=None, timestamp=None, quote=None, confidence="medium", added_by="anon"):
+DATE_RX = __import__("re").compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
+
+
+def add_finding(claim, source_url, ticket_id=None, timestamp=None, quote=None, confidence="medium", added_by="anon",
+                event_date=None):
     """The one rule of the project: no source, no finding."""
     if not source_url or not (source_url.startswith("http://") or source_url.startswith("https://")):
         raise ValueError("findings need a primary-source URL (http/https). No source, no finding.")
     if confidence not in ("low", "medium", "high"):
         raise ValueError("confidence must be low, medium or high")
+    if event_date and not DATE_RX.match(event_date.strip()):
+        raise ValueError("event_date must be YYYY, YYYY-MM or YYYY-MM-DD (when it was said or happened)")
     con = connect()
     cur = con.execute(
-        "insert into findings(uid,ticket_id,claim,source_url,timestamp,quote,confidence,added_by,added_at)"
-        " values(?,?,?,?,?,?,?,?,?)",
-        (new_uid(), ticket_id, claim, source_url, timestamp, quote, confidence, added_by, now()),
+        "insert into findings(uid,ticket_id,claim,source_url,timestamp,quote,confidence,added_by,added_at,event_date)"
+        " values(?,?,?,?,?,?,?,?,?,?)",
+        (new_uid(), ticket_id, claim, source_url, timestamp, quote, confidence, added_by, now(),
+         (event_date or "").strip() or None),
     )
     con.commit()
     return cur.lastrowid
+
+
+def set_finding_date(fid, event_date):
+    if not DATE_RX.match((event_date or "").strip()):
+        raise ValueError("event_date must be YYYY, YYYY-MM or YYYY-MM-DD")
+    con = connect()
+    con.execute("update findings set event_date=? where id=?", (event_date.strip(), fid))
+    con.commit()
 
 
 def list_findings(ticket_id=None, limit=500):

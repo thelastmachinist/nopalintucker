@@ -70,6 +70,7 @@ dialog::backdrop{background:#0008}
   <h1>nopalin<span>tucker</span></h1>
   <nav id="nav">
     <button data-tab="board" class="on">Board</button>
+    <button data-tab="record">Record</button>
     <button data-tab="collect">Collect</button>
     <button data-tab="search">Search</button>
     <button data-tab="findings">Findings</button>
@@ -87,6 +88,18 @@ dialog::backdrop{background:#0008}
   <div class="btns" style="margin:0 0 14px"><button class="btn" onclick="newTicket()">+ New ticket</button>
   <button class="btn ghost" onclick="loadBoard()">Refresh</button></div>
   <div class="cols" id="cols"></div>
+</section>
+
+<!-- RECORD -->
+<section id="record">
+  <div class="btns" style="margin:0 0 12px">
+    <button class="btn" onclick="compileRecord()">Compile era summaries (local model)</button>
+    <button class="btn ghost" onclick="$('#recframe').contentWindow.location.reload()">Refresh</button>
+    <a class="btn ghost" href="/record" target="_blank" style="text-decoration:none">Open full page</a>
+    <button class="btn ghost" onclick="api('/api/record/snapshot',{}).then(r=>toast('Snapshot saved in the sandbox: '+r.path))">Save snapshot</button>
+  </div>
+  <pre id="reclog" style="display:none"></pre>
+  <iframe id="recframe" title="The Record" style="width:100%;height:calc(100vh - 170px);border:1px solid var(--line);border-radius:10px;background:var(--panel)"></iframe>
 </section>
 
 <!-- COLLECT -->
@@ -190,7 +203,7 @@ async function api(url, body){
 function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',3500); }
 
 // tabs
-const loaders = {board:loadBoard, collect:()=>{loadTools();loadJobs()}, search:loadSources, findings:loadFindings, analysis:loadAnalysis, settings:loadSettings, agent:()=>{}};
+const loaders = {record:()=>{ const f=$('#recframe'); if(!f.src) f.src='/record'; else f.contentWindow.location.reload(); }, board:loadBoard, collect:()=>{loadTools();loadJobs()}, search:loadSources, findings:loadFindings, analysis:loadAnalysis, settings:loadSettings, agent:()=>{}};
 $('#nav').onclick = e => { const b=e.target.closest('button'); if(!b) return;
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.tab));
@@ -248,12 +261,13 @@ function newFinding(ticket, pre={}){
   <label>Claim (what this shows, stated carefully)</label><textarea id="nf_c"></textarea>
   <label>Exact quote</label><textarea id="nf_q">${esc(pre.quote||'')}</textarea>
   <label>Primary source URL</label><input id="nf_u" value="${esc(pre.url||'')}">
-  <div class="row"><div><label>Timestamp / date</label><input id="nf_ts" value="${esc(pre.ts||'')}"></div>
+  <div class="row"><div><label>When it happened / was said *</label><input id="nf_date" placeholder="YYYY-MM-DD (or YYYY-MM / YYYY)" value="${esc(pre.date||'')}"></div>
+  <div><label>Clip timestamp</label><input id="nf_ts" placeholder="00:41:12" value="${esc(pre.ts||'')}"></div>
   <div><label>Confidence</label><select id="nf_conf"><option>low</option><option selected>medium</option><option>high</option></select></div></div>
   <div class="btns"><button class="btn" onclick="saveFinding()">Save</button><button class="btn ghost" onclick="$('#dlg').close()">Cancel</button></div>`);
 }
 async function saveFinding(){
-  await api('/api/findings',{ticket_id:$('#nf_t').value||null, claim:$('#nf_c').value, quote:$('#nf_q').value, source_url:$('#nf_u').value, timestamp:$('#nf_ts').value, confidence:$('#nf_conf').value});
+  await api('/api/findings',{ticket_id:$('#nf_t').value||null, claim:$('#nf_c').value, quote:$('#nf_q').value, source_url:$('#nf_u').value, timestamp:$('#nf_ts').value, event_date:$('#nf_date').value, confidence:$('#nf_conf').value});
   $('#dlg').close(); toast('finding saved'); loadFindings();
 }
 async function loadFindings(){
@@ -300,7 +314,7 @@ async function doSearch(){
   const q=$('#q').value; if(!q) return;
   const hits = await api('/api/search?q='+encodeURIComponent(q)+'&kind='+$('#qkind').value);
   $('#hits').classList.remove('muted');
-  $('#hits').innerHTML = `<p class="meta">${hits.length} hits</p>` + hits.map((h,i)=>`<div class="hit"><span class="pill">${esc(h.date||'')}</span><b>${esc(h.title)}</b> <span class="meta">${esc(h.timestamp||'')}</span><br>…${esc(h.text)}…<br><a href="${esc(h.link)}" target="_blank" rel="noopener">open at this moment</a> · <a href="#" onclick='newFinding(null,${JSON.stringify({quote:h.text,url:h.link,ts:h.timestamp||""}).replace(/'/g,"&#39;")});return false'>make finding</a> · <a href="#" onclick="verifyTicket(${i});return false">verify ticket</a></div>`).join('');
+  $('#hits').innerHTML = `<p class="meta">${hits.length} hits</p>` + hits.map((h,i)=>`<div class="hit"><span class="pill">${esc(h.date||'')}</span><b>${esc(h.title)}</b> <span class="meta">${esc(h.timestamp||'')}</span><br>…${esc(h.text)}…<br><a href="${esc(h.link)}" target="_blank" rel="noopener">open at this moment</a> · <a href="#" onclick='newFinding(null,${JSON.stringify({quote:h.text,url:h.link,ts:h.timestamp||"",date:(h.date||"").slice(0,10)}).replace(/'/g,"&#39;")});return false'>make finding</a> · <a href="#" onclick="verifyTicket(${i});return false">verify ticket</a></div>`).join('');
   window._hits=hits;
 }
 async function verifyTicket(i){
@@ -338,6 +352,13 @@ const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOC
 async function loadSettings(){ const s=await api('/api/settings'); SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
 async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
 async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }
+
+// record
+async function compileRecord(){
+  const r = await api('/api/record/compile',{}); watchJob(r.job,'#reclog');
+  const poll = async()=>{ const j=await fetch('/api/jobs/'+r.job).then(x=>x.json()); if(j.status==='running') return setTimeout(poll,2000);
+    toast('Record compiled: '+j.status); $('#recframe').contentWindow.location.reload(); }; poll();
+}
 
 // chat (local model, tools over MCP)
 let CHAT=[]; try{CHAT=JSON.parse(localStorage.getItem('chat')||'[]')}catch(e){}

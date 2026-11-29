@@ -59,20 +59,41 @@ def list_findings(ticket_id: int = 0, limit: int = 100) -> str:
     return _out(db.list_findings(ticket_id or None, limit=limit))
 
 
-def add_finding(claim: str, source_url: str, ticket_id: int = 0, quote: str = "", timestamp: str = "",
-                confidence: str = "medium", worker: str = "mcp") -> str:
-    """Record a cited finding. source_url must be a primary source (clip, transcript, archived page, filing), ideally the
-    timestamped link from search_archive. quote = exact words only. Separate what was said (quote) from interpretation (claim)."""
+def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: int = 0, quote: str = "",
+                timestamp: str = "", confidence: str = "medium", worker: str = "mcp") -> str:
+    """Record a cited finding; it goes straight onto the Record timeline. source_url must be a primary source (clip,
+    transcript, archived page, filing), ideally the timestamped link from search_archive. event_date = when it was said or
+    happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words only.
+    Separate what was said (quote) from interpretation (claim)."""
     try:
-        fid = db.add_finding(claim, source_url, ticket_id or None, timestamp or None, quote or None, confidence, worker)
+        fid = db.add_finding(claim, source_url, ticket_id or None, timestamp or None, quote or None, confidence, worker,
+                             event_date or None)
     except ValueError as e:
         return f"rejected: {e}"
-    return f"finding #{fid} saved"
+    return f"finding #{fid} saved" + ("" if event_date else " (undated: add event_date with date_finding so it lands on the timeline)")
+
+
+def date_finding(finding_id: int, event_date: str) -> str:
+    """Set when a finding's event happened (YYYY-MM-DD, YYYY-MM or YYYY), moving it onto the Record timeline."""
+    try:
+        db.set_finding_date(finding_id, event_date)
+    except ValueError as e:
+        return f"rejected: {e}"
+    return f"finding #{finding_id} dated {event_date}"
 
 
 def timeline() -> str:
     """All findings in date order: the backbone of a story."""
     return _out(analyze.timeline())
+
+
+def record_overview() -> str:
+    """The Record (the master timeline): each era with its date range, number of findings, and compiled summary."""
+    from . import record
+    data = record.build_data()
+    return _out({"total_findings": data["total"], "undated": len(data["undated"]),
+                 "eras": [{"era": e["title"], "range": e["range"], "findings": len(e["entries"]),
+                           "summary": (e.get("summary") or "")[:1500]} for e in data["eras"]]})
 
 
 # ------------------------------------------------------------------ archive
@@ -137,6 +158,6 @@ def run_collector(tool: str, args_json: str = "{}") -> str:
 
 
 ALL = [list_tickets, get_ticket, create_ticket, claim_ticket, resolve_ticket,
-       list_findings, add_finding, timeline,
+       list_findings, add_finding, date_finding, timeline, record_overview,
        search_archive, list_sources, read_source, top_entities, mentions, extract_entities,
        list_collectors, run_collector]

@@ -12,6 +12,24 @@ box), and one rule:
 
 > **No source, no finding.** Every finding needs a primary-source URL, plus a timestamp for audio/video.
 
+## The Record: where everything ends up
+
+Every finding is compiled into **one long, sourced timeline article**: *Tucker Carlson: The Record*.
+Entries are placed by **when it happened** (`event_date`), grouped by career era and year. Each one
+shows the claim, the exact quote, a link to the primary source (at the timestamp), a confidence badge,
+and its finding number. It also has a contents sidebar, filtering by text and confidence, an "Undated"
+section for findings that still need a date, and a numbered references list.
+
+- **GUI**: the **Record** tab (or `/record` for the full page). **Save snapshot** writes a self-contained
+  HTML copy inside the sandbox (`data/exports/`).
+- **Era summaries** (optional): "Compile era summaries" has the local model write a short encyclopedic
+  summary for each era, plus a lede, **from that era's findings only**. Every sentence must cite a
+  finding (`[#12]`, rendered as a footnote link). Sentences without a valid citation are removed
+  automatically, and summaries are labeled as model-compiled.
+- **Eras** are approximate career periods used only for navigation. Edit `ERAS` in `tf/record.py`.
+- CLI: `python harness.py record [--compile]`. MCP: `record_overview`, `date_finding`.
+- Findings without an `event_date` fall back to their source's date (e.g. the broadcast date), marked "(date of source)".
+
 ## Windows: one-click sandbox with a GUI (no terminal)
 
 `windows/install.ps1` creates a **separate** WSL distro called `nopalintucker` (your other distros
@@ -59,7 +77,7 @@ The sandbox runs [`gemma-4-12B-it-uncensored-heretic`](https://huggingface.co/ll
 - **Chat**: the 💬 button at the bottom right of the GUI. Ask about tickets, findings and sources; it
   looks things up with the MCP tools and cites what it finds.
 - **Ticket worker**: on the Agent tab, choose the engine "local model". It claims tickets, files cited findings and opens child tickets.
-- **Settings**: model name, how long it stays in VRAM (`15m` by default; `-1` keeps it loaded), and context size (8K).
+- **Settings**: model name, how long it stays in VRAM (`15m` by default; `-1` keeps it loaded), and context size (8K). Gemma 4's thinking mode is off for speed (set `TF_LOCAL_THINK=true` to turn it on).
 - CLI: `python harness.py ask "what do we have on the Fuentes interview?"` and `python harness.py agent --engine local`.
 
 The model uses about 9 GB of VRAM while loaded. If another app needs the card, lower the keep-alive.

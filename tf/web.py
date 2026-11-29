@@ -152,7 +152,8 @@ def api_finding_new():
     d = request.json
     try:
         fid = db.add_finding(d["claim"], d["source_url"], d.get("ticket_id") or None, d.get("timestamp") or None,
-                             d.get("quote") or None, d.get("confidence", "medium"), worker_name())
+                             d.get("quote") or None, d.get("confidence", "medium"), worker_name(),
+                             d.get("event_date") or None)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"id": fid})
@@ -304,6 +305,37 @@ def _update():
 @app.post("/api/update")
 def api_update():
     return jsonify({"job": start_job("update code", _update)})
+
+
+@app.get("/record")
+def record_page():
+    from . import record
+    return record.render()
+
+
+@app.post("/api/record/compile")
+def api_record_compile():
+    from . import local_llm, record
+    st = local_llm.status()
+    if not st["ollama"] or not st["pulled"]:
+        return jsonify({"error": f"local model not ready: {st}"}), 400
+    era = (request.json or {}).get("era") or None
+    return jsonify({"job": start_job("compile the Record", record.compile_summaries, era)})
+
+
+@app.post("/api/record/snapshot")
+def api_record_snapshot():
+    from . import record
+    return jsonify({"path": record.save_snapshot()})
+
+
+@app.post("/api/findings/<int:fid>/date")
+def api_finding_date(fid):
+    try:
+        db.set_finding_date(fid, (request.json or {}).get("event_date", ""))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"ok": True})
 
 
 @app.get("/board")

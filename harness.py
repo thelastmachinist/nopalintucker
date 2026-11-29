@@ -78,6 +78,7 @@ def main():
     fa.add_argument("--quote")
     fa.add_argument("--ts")
     fa.add_argument("--conf", default="medium")
+    fa.add_argument("--date", help="when it was said/happened: YYYY-MM-DD, YYYY-MM or YYYY")
     fl = sub.add_parser("findings")
     fl.add_argument("--ticket", type=int)
 
@@ -114,6 +115,9 @@ def main():
     a.add_argument("--kind")
     a.add_argument("--worker")
     a.add_argument("--engine", choices=["local", "claude"], default="local")
+
+    rc = sub.add_parser("record", help="build the Record (timeline article) snapshot")
+    rc.add_argument("--compile", action="store_true", help="have the local model write era summaries first")
 
     b = sub.add_parser("board")
     b.add_argument("--out")
@@ -162,7 +166,7 @@ def main():
             print(f"#{args.id} → {status}")
 
     elif args.cmd == "finding":
-        print("finding", db.add_finding(args.claim, args.url, args.ticket, args.ts, args.quote, args.conf, ME))
+        print("finding", db.add_finding(args.claim, args.url, args.ticket, args.ts, args.quote, args.conf, ME, args.date))
     elif args.cmd == "findings":
         p(db.list_findings(args.ticket))
 
@@ -215,6 +219,12 @@ def main():
         else:
             from tf import agent
             agent.loop(args.worker, args.kind, args.once, args.ticket)
+
+    elif args.cmd == "record":
+        from tf import record
+        if args.compile:
+            record.compile_summaries()
+        print("wrote", record.save_snapshot())
 
     elif args.cmd == "board":
         print("wrote", board.build(args.out))
