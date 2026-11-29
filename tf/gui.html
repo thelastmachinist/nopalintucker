@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nopalintucker</title>
+<style>
+:root{--bg:#f4f2ec;--panel:#fff;--ink:#1a1a1a;--mute:#6d6a63;--line:#e2ddd2;--accent:#b3261e;--ok:#2e7d32;--warn:#b26a00;--code:#f0ede6}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121212;--panel:#1c1c1c;--ink:#ececec;--mute:#9a968e;--line:#2e2e2e;--accent:#ff6b5e;--ok:#66bb6a;--warn:#ffb74d;--code:#242424}}
+:root[data-theme=dark]{--bg:#121212;--panel:#1c1c1c;--ink:#ececec;--mute:#9a968e;--line:#2e2e2e;--accent:#ff6b5e;--ok:#66bb6a;--warn:#ffb74d;--code:#242424}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;align-items:center;gap:18px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+h1{font:800 22px/1 Georgia,serif;margin:0;letter-spacing:-.5px}h1 span{color:var(--accent)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mute);padding:7px 11px;border-radius:6px;cursor:pointer;font:inherit;font-weight:600}
+nav button.on{background:var(--code);color:var(--ink)}
+.spacer{flex:1}
+main{padding:20px;max-width:1400px;margin:0 auto}
+section{display:none}section.on{display:block}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:14px}
+@media (max-width:1000px){.cols{grid-template-columns:repeat(2,1fr)}}@media (max-width:560px){.cols{grid-template-columns:1fr}}
+.col h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.card:hover{border-color:var(--mute)}.card.p1{border-left:3px solid var(--accent)}
+.card b{display:block;margin-bottom:3px}.meta{color:var(--mute);font-size:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:12px;font-weight:600;color:var(--mute);margin:10px 0 4px}
+input,textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{min-height:80px;resize:vertical}
+input[type=checkbox]{width:auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>*{flex:1;min-width:140px}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:default}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;color:var(--mute);letter-spacing:.06em}
+a{color:var(--accent)}
+pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto;max-height:420px;white-space:pre-wrap;font:12px/1.5 ui-monospace,Consolas,monospace}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tool{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;font-weight:600}
+.tool.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.hit{padding:10px 0;border-bottom:1px solid var(--line)}
+.pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;background:var(--code);color:var(--mute);margin-right:4px}
+.s-running{color:var(--warn)}.s-done{color:var(--ok)}.s-error{color:var(--accent)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(760px,94vw);padding:20px}
+dialog::backdrop{background:#0008}
+.toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;z-index:20}
+.muted{color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <h1>nopalin<span>tucker</span></h1>
+  <nav id="nav">
+    <button data-tab="board" class="on">Board</button>
+    <button data-tab="collect">Collect</button>
+    <button data-tab="search">Search</button>
+    <button data-tab="findings">Findings</button>
+    <button data-tab="analysis">Analysis</button>
+    <button data-tab="agent">Agent</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="muted" id="worker"></span>
+</header>
+
+<main>
+<!-- BOARD -->
+<section id="board" class="on">
+  <div class="btns" style="margin:0 0 14px"><button class="btn" onclick="newTicket()">+ New ticket</button>
+  <button class="btn ghost" onclick="loadBoard()">Refresh</button></div>
+  <div class="cols" id="cols"></div>
+</section>
+
+<!-- COLLECT -->
+<section id="collect">
+  <div class="panel"><div class="tools" id="tools"></div></div>
+  <div class="panel" id="toolform" style="display:none"></div>
+  <div class="panel"><h3 style="margin-top:0">Jobs</h3><div id="jobs"></div><pre id="joblog" style="display:none"></pre></div>
+</section>
+
+<!-- SEARCH -->
+<section id="search">
+  <div class="panel row">
+    <div style="flex:3"><label>Regex across every transcript & page</label><input id="q" placeholder="globalist|soros|replace" onkeydown="if(event.key==='Enter')doSearch()"></div>
+    <div><label>Kind</label><select id="qkind"><option value="">all</option><option>youtube</option><option>tvnews</option><option>podcast</option><option>wayback</option><option>web</option><option>media</option></select></div>
+    <div style="flex:0"><button class="btn" onclick="doSearch()">Search</button></div>
+  </div>
+  <div class="panel"><div id="hits" class="muted">Collect some transcripts first, then search them here.</div></div>
+  <div class="panel"><h3 style="margin-top:0">Sources</h3><div class="row"><input id="sq" placeholder="filter title/url" oninput="loadSources()"></div><div id="sources"></div></div>
+</section>
+
+<!-- FINDINGS -->
+<section id="findings">
+  <div class="btns" style="margin:0 0 14px"><button class="btn" onclick="newFinding()">+ Add finding</button>
+  <a class="btn ghost" href="/board" target="_blank" style="text-decoration:none">Open printable board</a></div>
+  <div class="panel"><table id="ftable"></table></div>
+</section>
+
+<!-- ANALYSIS -->
+<section id="analysis">
+  <div class="btns" style="margin:0 0 14px"><button class="btn" onclick="runNer()">Extract entities (spaCy)</button><button class="btn ghost" onclick="loadAnalysis()">Refresh</button></div>
+  <div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+    <div class="panel"><h3 style="margin-top:0">Top entities</h3><select id="elabel" onchange="loadAnalysis()"><option value="">all labels</option><option>PERSON</option><option>ORG</option><option>NORP</option><option>GPE</option><option>EVENT</option></select><table id="ents"></table></div>
+    <div class="panel"><h3 style="margin-top:0">Guests (from episode titles)</h3><table id="guests"></table></div>
+    <div class="panel"><h3 style="margin-top:0">Timeline of findings</h3><table id="tline"></table></div>
+  </div>
+</section>
+
+<!-- AGENT -->
+<section id="agent">
+  <div class="panel">
+    <p style="margin-top:0">Claude claims a ticket, digs through the archive and the web, files cited findings, and opens new tickets for what it can't crack. Uses your API key (Settings) and bills it.</p>
+    <div class="row"><div><label>Specific ticket # (optional)</label><input id="aticket" type="number" placeholder="next open ticket"></div>
+    <div><label>Mode</label><select id="amode"><option value="once">one ticket</option><option value="all">keep going until the queue is empty</option></select></div>
+    <div style="flex:0"><button class="btn" onclick="runAgent()">Start</button></div></div>
+  </div>
+  <div class="panel"><h3 style="margin-top:0">Agent log</h3><pre id="alog" class="muted">idle</pre></div>
+</section>
+
+<!-- SETTINGS -->
+<section id="settings">
+  <div class="panel" style="max-width:640px">
+    <label>Your worker name (shows on tickets & findings)</label><input id="s_TF_WORKER">
+    <label>Anthropic API key (for the agent)</label><input id="s_ANTHROPIC_API_KEY" type="password" autocomplete="off">
+    <label>Model</label><input id="s_TF_MODEL" placeholder="claude-opus-5-5">
+    <label>CourtListener token (free at courtlistener.com)</label><input id="s_COURTLISTENER_TOKEN" type="password" autocomplete="off">
+    <label>FEC API key (optional; DEMO_KEY otherwise)</label><input id="s_FEC_API_KEY" type="password" autocomplete="off">
+    <label>User-Agent for SEC/archive requests</label><input id="s_TF_USER_AGENT" placeholder="tuckerfile-research/0.1">
+    <div class="btns"><button class="btn" onclick="saveSettings()">Save</button></div>
+    <p class="muted">Keys are stored only inside this sandbox (data/settings.json, owner-only).</p>
+  </div>
+  <div class="panel" style="max-width:640px">
+    <h3 style="margin-top:0">Share with other workers</h3>
+    <p class="muted">Export writes tickets/findings/sources to data/shared/ inside the sandbox; commit that folder to a shared repo. Import merges what's there.</p>
+    <div class="btns"><button class="btn ghost" onclick="sync('export')">Export</button><button class="btn ghost" onclick="sync('import')">Import</button></div>
+  </div>
+  <div class="panel" style="max-width:640px">
+    <h3 style="margin-top:0">Update</h3><p class="muted">Pull the latest code from GitHub and install new dependencies.</p>
+    <button class="btn ghost" onclick="api('/api/update',{}).then(r=>watchJob(r.job,'#ulog'))">Update code</button>
+    <pre id="ulog" style="display:none"></pre>
+  </div>
+  <div class="panel" style="max-width:640px">
+    <h3 style="margin-top:0">Stop</h3><p class="muted">Shuts the GUI server down. Use the "Stop nopalintucker" Start menu entry to stop the whole sandbox.</p>
+    <button class="btn ghost" onclick="if(confirm('Stop the GUI server?'))api('/api/shutdown',{}).then(()=>document.body.innerHTML='<main><h2>Stopped.</h2><p>Start it again from the Start menu.</p></main>')">Stop GUI server</button>
+  </div>
+</section>
+</main>
+
+<dialog id="dlg"><div id="dlgbody"></div></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url, body){
+  const r = await fetch(url, body===undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json(); if(!r.ok || (j && j.error)) { toast(j.error || r.statusText); throw j; } return j;
+}
+function toast(m){ const t=$('#toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none',3500); }
+
+// tabs
+const loaders = {board:loadBoard, collect:()=>{loadTools();loadJobs()}, search:loadSources, findings:loadFindings, analysis:loadAnalysis, settings:loadSettings, agent:()=>{}};
+$('#nav').onclick = e => { const b=e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.tab));
+  try{localStorage.setItem('tab',b.dataset.tab)}catch(e){}
+  loaders[b.dataset.tab](); };
+
+// board
+async function loadBoard(){
+  const ts = await api('/api/tickets'); const cols={open:[],claimed:[],stuck:[],done:[]};
+  ts.forEach(t=>(cols[t.status]||cols.done).push(t));
+  $('#cols').innerHTML = Object.entries(cols).map(([s,list])=>`<div class="col"><h2>${s} (${list.length})</h2>${
+    list.map(t=>`<div class="card p${t.priority}" onclick="showTicket(${t.id})"><b>${esc(t.title)}</b><span class="meta">#${t.id} · ${esc(t.kind)} · p${t.priority}${t.claimed_by&&s==='claimed'?' · '+esc(t.claimed_by):''}</span></div>`).join('')}</div>`).join('');
+}
+async function showTicket(id){
+  const {ticket:t, findings:f} = await api('/api/tickets/'+id);
+  openDlg(`<h2 style="margin-top:0">#${t.id} ${esc(t.title)}</h2>
+    <p class="meta">${esc(t.kind)} · p${t.priority} · ${esc(t.status)} ${t.claimed_by?'· '+esc(t.claimed_by):''} · by ${esc(t.created_by)}${t.parent_id?' · child of #'+t.parent_id:''}</p>
+    <pre>${esc(t.body)||'(no description)'}</pre>
+    ${t.resolution?`<p><b>Resolution:</b> ${esc(t.resolution)}</p>`:''}
+    <h3>Findings (${f.length})</h3>${f.map(x=>`<div class="hit">${esc(x.claim)}${x.quote?`<br><i>“${esc(x.quote)}”</i>`:''}<br><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')} · ${esc(x.confidence)}</span></div>`).join('')||'<p class="muted">none yet</p>'}
+    <label>Resolution note</label><input id="res">
+    <div class="btns">
+      ${['open','stuck'].includes(t.status)?`<button class="btn" onclick="act(${id},'claim')">Claim</button>`:''}
+      <button class="btn ghost" onclick="newFinding(${id})">+ Finding</button>
+      <button class="btn ghost" onclick="newTicket(${id})">+ Child ticket</button>
+      <button class="btn ghost" onclick="act(${id},'done')">Done</button>
+      <button class="btn ghost" onclick="act(${id},'stuck')">Stuck</button>
+      <button class="btn ghost" onclick="act(${id},'open')">Reopen</button>
+      <button class="btn ghost" onclick="agentOn(${id})">Let Claude work it</button>
+      <button class="btn ghost" onclick="$('#dlg').close()">Close</button></div>`);
+}
+async function act(id, a){
+  if(a==='claim') await api(`/api/tickets/${id}/claim`,{});
+  else await api(`/api/tickets/${id}/status`,{status:a, resolution:$('#res')?.value});
+  $('#dlg').close(); toast(`#${id} → ${a}`); loadBoard();
+}
+function newTicket(parent){
+  openDlg(`<h2 style="margin-top:0">New ticket${parent?' (child of #'+parent+')':''}</h2>
+  <label>Title</label><input id="nt_title" placeholder="Who is 'the guy from Davos' at 14:32 in ep 87?">
+  <label>Details: what's known, links, exactly what's needed</label><textarea id="nt_body"></textarea>
+  <div class="row"><div><label>Kind</label><select id="nt_kind"><option>question</option><option>collect</option><option>verify</option><option>transcribe</option><option>research</option></select></div>
+  <div><label>Priority</label><select id="nt_pr"><option value="1">1 urgent</option><option value="2" selected>2 normal</option><option value="3">3 whenever</option></select></div></div>
+  <div class="btns"><button class="btn" onclick="saveTicket(${parent||'null'})">Create</button><button class="btn ghost" onclick="$('#dlg').close()">Cancel</button></div>`);
+}
+async function saveTicket(parent){
+  const r = await api('/api/tickets',{title:$('#nt_title').value, body:$('#nt_body').value, kind:$('#nt_kind').value, priority:$('#nt_pr').value, parent_id:parent});
+  $('#dlg').close(); toast('ticket #'+r.id+' created'); loadBoard();
+}
+
+// findings
+function newFinding(ticket, pre={}){
+  openDlg(`<h2 style="margin-top:0">Add finding</h2><p class="muted">No source, no finding. Use the timestamped link from Search when you can.</p>
+  <label>Ticket #</label><input id="nf_t" type="number" value="${ticket||''}">
+  <label>Claim (what this shows, stated carefully)</label><textarea id="nf_c"></textarea>
+  <label>Exact quote</label><textarea id="nf_q">${esc(pre.quote||'')}</textarea>
+  <label>Primary source URL</label><input id="nf_u" value="${esc(pre.url||'')}">
+  <div class="row"><div><label>Timestamp / date</label><input id="nf_ts" value="${esc(pre.ts||'')}"></div>
+  <div><label>Confidence</label><select id="nf_conf"><option>low</option><option selected>medium</option><option>high</option></select></div></div>
+  <div class="btns"><button class="btn" onclick="saveFinding()">Save</button><button class="btn ghost" onclick="$('#dlg').close()">Cancel</button></div>`);
+}
+async function saveFinding(){
+  await api('/api/findings',{ticket_id:$('#nf_t').value||null, claim:$('#nf_c').value, quote:$('#nf_q').value, source_url:$('#nf_u').value, timestamp:$('#nf_ts').value, confidence:$('#nf_conf').value});
+  $('#dlg').close(); toast('finding saved'); loadFindings();
+}
+async function loadFindings(){
+  const f = await api('/api/findings');
+  $('#ftable').innerHTML = '<tr><th>#</th><th>Claim</th><th>Quote</th><th>Source</th><th>Conf.</th><th>By</th></tr>' + f.map(x=>`<tr><td>${x.id}<br><span class="meta">t${x.ticket_id||'-'}</span></td><td>${esc(x.claim)}</td><td>${x.quote?'<i>“'+esc(x.quote)+'”</i>':''}</td><td><a href="${esc(x.source_url)}" target="_blank" rel="noopener">source</a> <span class="meta">${esc(x.timestamp||'')}</span></td><td>${esc(x.confidence)}</td><td class="meta">${esc(x.added_by||'')}</td></tr>`).join('');
+}
+
+// collect
+let TOOLS=[];
+async function loadTools(){
+  if(!TOOLS.length) TOOLS = await api('/api/tools');
+  $('#tools').innerHTML = TOOLS.map(t=>`<div class="tool" data-t="${t.name}" onclick="pickTool('${t.name}')">${t.name}</div>`).join('');
+}
+function pickTool(name){
+  document.querySelectorAll('.tool').forEach(x=>x.classList.toggle('on',x.dataset.t===name));
+  const t = TOOLS.find(x=>x.name===name); const f=$('#toolform'); f.style.display='block';
+  f.innerHTML = `<h3 style="margin-top:0">${name}</h3><p class="muted">${esc(t.doc)}</p>` + t.params.map(p=> p.type==='bool'
+      ? `<label><input type="checkbox" id="p_${p.name}" ${p.default?'checked':''}> ${p.name}</label>`
+      : `<label>${p.name}${p.required?' *':''}</label><input id="p_${p.name}" value="${esc(p.default??'')}" data-type="${p.type}">`).join('')
+    + `<div class="btns"><button class="btn" onclick="runTool('${name}')">Run</button></div>`;
+}
+async function runTool(name){
+  const t = TOOLS.find(x=>x.name===name); const args={};
+  t.params.forEach(p=>{ const el=$('#p_'+p.name); args[p.name] = p.type==='bool' ? el.checked : (p.type==='int' && el.value!=='' ? parseInt(el.value) : el.value); });
+  const r = await api('/api/collect',{tool:name,args}); toast('started '+name); watchJob(r.job,'#joblog'); loadJobs();
+}
+async function loadJobs(){
+  const js = await api('/api/jobs');
+  $('#jobs').innerHTML = js.length ? '<table>'+js.map(j=>`<tr style="cursor:pointer" onclick="watchJob('${j.id}','#joblog')"><td>${esc(j.label)}</td><td class="s-${j.status}">${j.status}</td><td class="meta">${new Date(j.started*1000).toLocaleTimeString()}</td></tr>`).join('')+'</table>' : '<p class="muted">no jobs yet</p>';
+}
+let watching={};
+async function watchJob(id, sel){
+  const el=$(sel); el.style.display='block'; el.classList.remove('muted'); watching[sel]=id;
+  const tick = async()=>{ if(watching[sel]!==id) return;
+    const j = await fetch('/api/jobs/'+id).then(r=>r.json());
+    el.textContent = `[${j.status}] ${j.label}\n\n${j.log||''}` + (j.result? '\n\n— result —\n'+JSON.stringify(j.result,null,2).slice(0,15000):'');
+    el.scrollTop = el.scrollHeight;
+    if(j.status==='running') setTimeout(tick,1500); else { loadJobs(); if(sel==='#alog') loadBoard(); } };
+  tick();
+}
+
+// search
+async function doSearch(){
+  const q=$('#q').value; if(!q) return;
+  const hits = await api('/api/search?q='+encodeURIComponent(q)+'&kind='+$('#qkind').value);
+  $('#hits').classList.remove('muted');
+  $('#hits').innerHTML = `<p class="meta">${hits.length} hits</p>` + hits.map((h,i)=>`<div class="hit"><span class="pill">${esc(h.date||'')}</span><b>${esc(h.title)}</b> <span class="meta">${esc(h.timestamp||'')}</span><br>…${esc(h.text)}…<br><a href="${esc(h.link)}" target="_blank" rel="noopener">open at this moment</a> · <a href="#" onclick='newFinding(null,${JSON.stringify({quote:h.text,url:h.link,ts:h.timestamp||""}).replace(/'/g,"&#39;")});return false'>make finding</a> · <a href="#" onclick="verifyTicket(${i});return false">verify ticket</a></div>`).join('');
+  window._hits=hits;
+}
+async function verifyTicket(i){
+  const h=_hits[i]; const r = await api('/api/tickets',{title:`Verify & contextualize: "${h.text.slice(0,70)}…"`, body:`Hit in ${h.link} (${h.date||'?'}).\nRead the surrounding transcript (source #${h.source_id}), confirm the exact quote, who said it, and the context. File a finding or mark wontfix if benign.`, kind:'verify', priority:2});
+  toast('ticket #'+r.id);
+}
+async function loadSources(){
+  const s = await api('/api/sources?q='+encodeURIComponent($('#sq').value||''));
+  $('#sources').innerHTML = '<table><tr><th>#</th><th>kind</th><th>date</th><th>title</th><th>text</th></tr>'+s.map(r=>`<tr><td>${r.id}</td><td><span class="pill">${esc(r.kind)}</span></td><td class="meta">${esc(r.published||'')}</td><td><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title||r.url)}</a></td><td>${r.has_text?`<a href="#" onclick="readSource(${r.id});return false">read</a>`:''}</td></tr>`).join('')+'</table>';
+}
+async function readSource(id){
+  const t = await api(`/api/sources/${id}/text`);
+  openDlg(`<h2 style="margin-top:0">${esc(t.title)}</h2><a href="${esc(t.source)}" target="_blank" rel="noopener">${esc(t.source)}</a><pre style="max-height:60vh">${esc(t.lines.join('\n'))}</pre><div class="btns"><button class="btn ghost" onclick="$('#dlg').close()">Close</button></div>`);
+}
+
+// analysis
+async function runNer(){ const r=await api('/api/ner',{}); toast('extracting entities…'); const poll=async()=>{const j=await fetch('/api/jobs/'+r.job).then(x=>x.json()); if(j.status==='running') setTimeout(poll,2000); else {toast('entities: '+j.status); loadAnalysis();}}; poll(); }
+async function loadAnalysis(){
+  const a = await api('/api/analysis?label='+$('#elabel').value);
+  $('#ents').innerHTML = a.entities.map(e=>`<tr><td>${e.c}</td><td><span class="pill">${e.label}</span>${esc(e.text)}</td><td class="meta">${e.srcs} src</td></tr>`).join('') || '<tr><td class="muted">run entity extraction first</td></tr>';
+  $('#guests').innerHTML = a.guests.map(g=>`<tr><td>${g.appearances}</td><td>${esc(g.guest)}</td><td class="meta">${esc(g.first)} → ${esc(g.last)}</td></tr>`).join('') || '<tr><td class="muted">collect YouTube episodes first</td></tr>';
+  $('#tline').innerHTML = a.timeline.map(t=>`<tr><td class="meta">${esc(t.published||t.timestamp||'?')}</td><td>${esc(t.claim)} <a href="${esc(t.source_url)}" target="_blank" rel="noopener">↗</a></td></tr>`).join('') || '<tr><td class="muted">no findings yet</td></tr>';
+}
+
+// agent
+async function runAgent(tid){
+  const ticket = tid || parseInt($('#aticket').value) || null;
+  const r = await api('/api/agent',{ticket_id:ticket, once:$('#amode').value==='once'});
+  watchJob(r.job,'#alog');
+}
+function agentOn(id){ $('#dlg').close(); document.querySelector('nav button[data-tab=agent]').click(); runAgent(id); }
+
+// settings
+const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
+async function loadSettings(){ const s=await api('/api/settings'); SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
+async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
+async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }
+
+function openDlg(html){ $('#dlgbody').innerHTML=html; $('#dlg').showModal(); }
+
+let start='board'; try{start=localStorage.getItem('tab')||'board'}catch(e){}
+document.querySelector(`nav button[data-tab=${start}]`)?.click() || loadBoard();
+loadSettings();
+</script>
+</body>
+</html>

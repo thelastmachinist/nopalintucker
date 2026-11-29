@@ -7,6 +7,7 @@
   python harness.py search "globalist|soros"
   python harness.py agent --once               # let Claude work a ticket
   python harness.py board                      # data/board.html
+  python harness.py gui                        # point-and-click GUI at http://127.0.0.1:8765
 """
 import argparse
 import inspect
@@ -148,6 +149,10 @@ def main():
     b = sub.add_parser("board")
     b.add_argument("--out")
 
+    gu = sub.add_parser("gui")
+    gu.add_argument("--host", default="127.0.0.1")
+    gu.add_argument("--port", type=int, default=8765)
+
     sy = sub.add_parser("sync")
     sy.add_argument("direction", choices=["export", "import"])
     sy.add_argument("dir")
@@ -234,6 +239,10 @@ def main():
 
     elif args.cmd == "board":
         print("wrote", board.build(args.out))
+
+    elif args.cmd == "gui":
+        from tf import web
+        web.serve(args.host, args.port)
 
     elif args.cmd == "sync":
         if args.direction == "export":

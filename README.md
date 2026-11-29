@@ -12,7 +12,33 @@ box), and one rule:
 
 > **No source, no finding.** Every finding needs a primary-source URL, plus a timestamp for audio/video.
 
-## Quick start
+## Windows: one-click sandbox with a GUI (no terminal)
+
+`windows/install.ps1` creates a **separate** WSL distro called `nopalintucker` (your other distros
+aren't touched), installs everything inside it, and adds two Start menu entries:
+
+- **nopalintucker**: starts the GUI in the background and opens it in your browser (http://127.0.0.1:8765)
+- **Stop nopalintucker**: shuts the sandbox down
+
+Install once (right-click `windows\install.ps1` > "Run with PowerShell", or run this in PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\install.ps1
+```
+
+What the sandbox can't do:
+- **Read or write your Windows files.** No C: drive mount, and it can't launch Windows programs or use the Windows PATH (`/etc/wsl.conf`).
+- **Use admin rights.** It runs as an unprivileged `tf` user with no sudo.
+- **Leak data onto Windows.** Data, keys and transcripts stay inside the distro's own disk.
+
+Caveats: WSL settings in `%USERPROFILE%\.wslconfig` (memory, networking, firewall) apply to every distro,
+and all WSL distros share one network stack, so the sandbox's localhost is shared with your other distros.
+
+The GUI covers everything the CLI does: ticket board, collectors (with live job logs), search with
+timestamped links, findings, spaCy analysis, the Claude agent, settings (API keys), sync, and
+updating the code. To remove it all, run `windows\uninstall.ps1`, which deletes the distro and its data.
+
+## Quick start (CLI)
 
 ```bash
 pip install -r requirements.txt
