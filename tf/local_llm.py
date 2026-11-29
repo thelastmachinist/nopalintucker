@@ -63,7 +63,11 @@ How to research a company or business connection:
    claim and use confidence medium or low.
 5. Videos and transcripts are rarely needed. Only collect_video (transcribe=false unless you truly need the words)
    if the ticket is about something said on air, and only from the original publisher.
-6. File each solid fact with add_finding: careful claim, source_url, event_date, confidence. One fact per finding.
+6. File each solid fact with add_finding: careful claim, source_url, event_date, confidence, and quote = the exact
+   excerpt (6+ words) from the source that supports it (REQUIRED; it's checked). Only cite URLs you actually got from
+   a search or collected; made-up or unopenable URLs are rejected. No trivial findings ("X is a company"): each one
+   states a role, ownership, investment, transaction, filing or date. Check relationship direction (who employs whom).
+   One fact per finding.
    Name the companies and people precisely; every name in the claim must appear in that source (it's checked).
    event_date = when it happened (deal, filing, announcement date). For an ongoing state ("X owns Y"), use the date
    the source reports it as of (usually its publication date), not a founding date. Wikipedia/news = medium at most.
@@ -175,6 +179,7 @@ async def _run(messages, system, emit, max_steps=15, deadline=None):
 
             tool_tokens = len(json.dumps(tool_defs)) // 3 if native else 0
             repeats = collections.Counter()
+            rejections = 0
             for _ in range(max_steps):
                 if deadline and time.time() > deadline:
                     emit("⏱️  time limit for this ticket reached")
@@ -221,7 +226,16 @@ async def _run(messages, system, emit, max_steps=15, deadline=None):
                     if repeats[key] >= 2:
                         text = (f"NOTE: you already called {name} with exactly these arguments and got this result. "
                                 f"Don't repeat it; do something different.\n\n") + text
+                    if name == "add_finding":
+                        rejections = rejections + 1 if "rejected" in text[:300] else 0
+                        if rejections >= 3:
+                            text += ("\n\nSTOP: that's 3 rejected findings in a row. Rewording won't fix it: the source "
+                                     "doesn't support the claim. Search for a different source (web_search, news_search, "
+                                     "private_offerings, opencorporates, wikidata) or resolve the ticket as stuck.")
                     emit(f"   ↳ {time.time() - t0:.0f}s: {' '.join(text.split())[:160]}")
+                    if name == "add_finding" and rejections >= 6:
+                        emit("🛑 6 rejected findings in a row; stopping this ticket")
+                        return "(stopped: kept filing findings the sources don't support)"
                     cap = int(os.environ.get("TF_LOCAL_TOOL_CHARS", "6000"))
                     if len(text) > cap:
                         text = text[:cap] + f"\n[... cut at {cap} chars; narrow the query or page with read_source]"

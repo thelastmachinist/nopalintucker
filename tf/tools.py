@@ -146,6 +146,8 @@ def source_text(source_url):
                 db.upsert_source(base, "web", base, None, path, {})
         except Exception:
             text = None
+    if text and ("Undeclared Automated Tool" in text or "Request Rate Threshold Exceeded" in text):
+        return None   # an SEC block page is not the document (set a contact User-Agent in Settings)
     return text
 
 
@@ -201,8 +203,9 @@ def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: in
     """Record a cited finding; it goes straight onto the Record timeline. source_url must be a primary source (clip,
     transcript, archived page, filing), ideally the timestamped link from search_archive. event_date = when it was said or
     happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words copied from
-    the source; it is checked against the source text and rejected if it isn't there. Separate what was said (quote)
-    from interpretation (claim)."""
+    the source (REQUIRED, 6+ words): the excerpt that supports the claim. It is checked against the source text, and
+    the source must be openable. Every name in the claim must appear in the source. No trivial findings ("X is a
+    company"): state a role, ownership, transaction, investment, filing or date that matters to the focus."""
     # primary sources only for what people said on video
     # Only a person can add a channel to the original-publisher list (Settings), so an unattended model can't wave a
     # commentary channel through.
@@ -221,9 +224,17 @@ def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: in
                 and difflib.SequenceMatcher(None, norm(f["claim"]), norm(claim)).ratio() > 0.85):
             return f"rejected: finding #{f['id']} already records this from the same source"
     text = source_text(source_url)
+    # model findings must prove themselves: an openable source and an exact supporting excerpt that checks out
+    if not text:
+        return ("rejected: couldn't open this source to check it (bad, blocked or made-up URL, or a video without a "
+                "transcript). Use a URL from your search results, collect_page / collect_video it first, then cite it.")
+    if len(_words(quote)) < 6:
+        return ("rejected: quote is required: copy an exact excerpt (a sentence or two, 6+ words) from the source that "
+                "supports the claim. Read it with read_source / search_archive first.")
     # grounding: every company/person/organization named in the claim must appear in the source
     if text:
-        missing = [n for n in _names(claim) if n.lower() not in text.lower()]
+        flat = re.sub(r"\s+", " ", text.lower())   # XML/forms split names across lines (first/last name fields)
+        missing = [n for n in _names(claim) if re.sub(r"\s+", " ", n.lower()) not in flat]
         if missing:
             return (f"rejected: the source doesn't mention {', '.join(repr(m) for m in missing)}. Only claim what this "
                     f"source actually shows; find a source that names them (or drop them from the claim).")
@@ -428,13 +439,20 @@ def court_search(query: str) -> str:
 def filings_search(query: str, forms: str = "") -> str:
     """Search the full text of SEC filings since 2001 (companies, investors, officers, deals). forms: optional, e.g.
     "D" (private offerings), "8-K", "S-1", "13D", "SC 13G"."""
-    return _safe(osint.edgar, query, forms or None)
+    return _safe(osint.edgar, _phrase(query), forms or None)
+
+
+def _phrase(q):
+    """EDGAR full-text search ANDs loose words ("Tucker Carlson Network" matched a Fox proxy that never says it).
+    Search a short unquoted query as an exact phrase."""
+    q = (q or "").strip()
+    return f'"{q}"' if q and '"' not in q and len(q.split()) <= 6 else q
 
 
 def private_offerings(query: str) -> str:
     """SEC Form D filings: private fundraises by companies (amount offered/sold, date, and 'related persons': executive
     officers, directors and promoters). The best primary source for who's behind and funding a private company."""
-    return _safe(osint.edgar, query, "D")  # EDGAR full-text search takes one form code here; "D,D/A" returns nothing
+    return _safe(osint.edgar, _phrase(query), "D")  # EDGAR full-text search takes one form code here; "D,D/A" returns nothing
 
 
 def opencorporates(query: str, kind: str = "officers", jurisdiction: str = "") -> str:
