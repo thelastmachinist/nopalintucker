@@ -73,7 +73,7 @@ class _ThreadLog(io.TextIOBase):
     def write(self, s):
         job = getattr(threading.current_thread(), "tf_job", None)
         if job is not None:
-            job["log"].append(s)
+            job["log"].append(s if s in ("\n", "") or s.startswith("\n") else time.strftime("%H:%M:%S ") + s)
         else:
             self.real.write(s)
         return len(s)

@@ -72,7 +72,14 @@ def create_ticket(title: str, body: str, kind: str = "question", priority: int =
 
 
 def claim_ticket(ticket_id: int = 0, worker: str = "mcp") -> str:
-    """Claim a ticket to work on (ticket_id=0 claims the next open ticket by priority)."""
+    """Claim a ticket to work on (ticket_id=0 claims the next open ticket by priority). If it's already claimed by you,
+    that's fine: just work it."""
+    if ticket_id:
+        cur = db.get_ticket(ticket_id)
+        if cur and cur["status"] == "claimed":
+            who = "you" if cur["claimed_by"] == worker else cur["claimed_by"]
+            return f"ticket #{ticket_id} is already claimed by {who}; " + (
+                "go ahead and work it (don't claim again)." if who == "you" else "pick another ticket.")
     t = db.claim_next(worker, tid=ticket_id or None)
     return _out(t or "nothing claimable")
 

@@ -4,7 +4,9 @@ The model never touches the database directly: it lists and calls tools on the M
 (tf/mcp_server.py) like any other MCP client. Used by the GUI chat window and the local ticket worker.
 """
 import asyncio
+import collections
 import json
+import time
 import os
 import re
 import socket
@@ -112,7 +114,7 @@ def _ollama_chat(messages, tools=None, fmt=None):
         body["tools"] = tools
     if fmt:
         body["format"] = fmt
-    r = requests.post(f"http://{OLLAMA}/api/chat", json=body, timeout=900)
+    r = requests.post(f"http://{OLLAMA}/api/chat", json=body, timeout=int(os.environ.get("TF_LOCAL_TIMEOUT", "300")))
     if r.status_code >= 400:
         raise LocalLLMError(r.text[:500])
     return r.json()["message"]
@@ -145,7 +147,7 @@ def _text_tool_prompt(tool_defs):
     return "\n".join(lines)
 
 
-async def _run(messages, system, emit, max_steps=15):
+async def _run(messages, system, emit, max_steps=15, deadline=None):
     async with streamable_http_client(MCP_URL) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
@@ -158,10 +160,17 @@ async def _run(messages, system, emit, max_steps=15):
             msgs = [{"role": "system", "content": sys_msg}] + list(messages)
 
             tool_tokens = len(json.dumps(tool_defs)) // 3 if native else 0
+            repeats = collections.Counter()
             for _ in range(max_steps):
+                if deadline and time.time() > deadline:
+                    emit("⏱️  time limit for this ticket reached")
+                    return "(stopped: time limit reached for this ticket)"
                 _budget_trim(msgs, tool_tokens)
                 try:
+                    t_model = time.time()
                     msg = await asyncio.to_thread(_ollama_chat, msgs, tool_defs if native else None)
+                    if time.time() - t_model > 60:
+                        emit(f"   (model took {time.time() - t_model:.0f}s)")
                 except LocalLLMError as e:
                     if native and "tool" in str(e).lower():
                         emit("(model template has no native tool calling; switching to text tool calls)")
@@ -183,12 +192,22 @@ async def _run(messages, system, emit, max_steps=15):
                             args = json.loads(args)
                         except json.JSONDecodeError:
                             args = {}
+                    key = name + json.dumps(args, sort_keys=True)
+                    repeats[key] += 1
                     emit(f"🔧 {name}({json.dumps(args, ensure_ascii=False)[:200]})")
+                    if repeats[key] >= 4:
+                        emit("🔁 same call repeated 4 times; stopping this ticket")
+                        return "(stopped: kept repeating the same tool call)"
+                    t0 = time.time()
                     try:
                         res = await session.call_tool(name, args)
                         text = "\n".join(getattr(b, "text", "") for b in getattr(res, "content", []) or [])
                     except Exception as e:
                         text = f"tool error: {e}"
+                    if repeats[key] >= 2:
+                        text = (f"NOTE: you already called {name} with exactly these arguments and got this result. "
+                                f"Don't repeat it; do something different.\n\n") + text
+                    emit(f"   ↳ {time.time() - t0:.0f}s: {' '.join(text.split())[:160]}")
                     cap = int(os.environ.get("TF_LOCAL_TOOL_CHARS", "6000"))
                     if len(text) > cap:
                         text = text[:cap] + f"\n[... cut at {cap} chars; narrow the query or page with read_source]"
@@ -205,11 +224,18 @@ def chat(messages, emit=print):
 
 
 def work_ticket(ticket, worker, emit=print):
+    prior = [{k: f[k] for k in ("id", "claim", "quote", "source_url", "event_date", "reviewed")}
+             for f in db.list_findings(ticket["id"])]
     prompt = (f"Ticket #{ticket['id']} [{ticket['kind']}] {ticket['title']}\n\n{ticket['body']}\n\n"
-              f"Existing findings: {json.dumps(db.list_findings(ticket['id']), default=str) or 'none'}\n"
-              f"Use worker=\"{worker}\" and ticket_id={ticket['id']} in your tool calls.")
+              f"This ticket is ALREADY CLAIMED for you: don't call claim_ticket. Use worker=\"{worker}\" and "
+              f"ticket_id={ticket['id']} in your tool calls.\n"
+              + (f"Findings already filed on this ticket (reviewed=0 means nobody has checked them and they may be "
+                 f"wrong; verify against primary sources instead of repeating them):\n{json.dumps(prior, default=str)}"
+                 if prior else "No findings filed on this ticket yet."))
+    minutes = int(os.environ.get("TF_LOCAL_TICKET_MINUTES", "30"))
     answer = asyncio.run(_run([{"role": "user", "content": prompt}], WORKER_SYSTEM, emit,
-                              max_steps=int(os.environ.get("TF_LOCAL_MAX_STEPS", "40"))))
+                              max_steps=int(os.environ.get("TF_LOCAL_MAX_STEPS", "40")),
+                              deadline=time.time() + minutes * 60))
     emit(f"🤖 {answer[:600]}")
     t = db.get_ticket(ticket["id"])
     if t["status"] == "claimed":
