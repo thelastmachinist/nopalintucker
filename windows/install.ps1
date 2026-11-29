@@ -4,6 +4,7 @@
 # away from your Windows files, installs the harness inside it, and adds Start menu entries:
 #   nopalintucker        -> starts the GUI in the background and opens it in your browser
 #   Stop nopalintucker   -> shuts the sandbox down
+# plus a Desktop shortcut for starting it (skip with -NoDesktopShortcut).
 #
 # Run from PowerShell:  powershell -ExecutionPolicy Bypass -File windows\install.ps1
 # Note: .wslconfig settings (memory, networking, firewall, GUI apps) are global to WSL; this doesn't change them.
@@ -13,7 +14,8 @@ param(
     [string]$Location = "$env:USERPROFILE\WSL\nopalintucker",
     [string]$Repo     = "https://github.com/thelastmachinist/nopalintucker.git",
     [string]$Base     = "Ubuntu-24.04",
-    [int]$Port        = 8765
+    [int]$Port        = 8765,
+    [switch]$NoDesktopShortcut
 )
 # Not "Stop": Windows PowerShell treats any stderr from wsl.exe (apt/pip warnings) as an error.
 # Exit codes are checked explicitly instead.
@@ -40,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw "setup inside the sandbox failed ($LASTEXITCODE
 Write-Host "Restarting the sandbox so the lockdown in /etc/wsl.conf applies ..."
 wsl.exe --terminate $Distro | Out-Null
 
-# ---- Start menu entries (not on the Desktop)
+# ---- Start menu entries (+ a Desktop shortcut to start it, unless -NoDesktopShortcut)
 $dir = Join-Path ([Environment]::GetFolderPath("Programs")) "nopalintucker"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $ws = New-Object -ComObject WScript.Shell
@@ -64,5 +66,9 @@ $stop.IconLocation = "$env:SystemRoot\System32\shell32.dll,27"
 $stop.Description = "Shut down the nopalintucker sandbox"
 $stop.Save()
 
+if (-not $NoDesktopShortcut) {
+    Copy-Item (Join-Path $dir "nopalintucker.lnk") (Join-Path ([Environment]::GetFolderPath("Desktop")) "nopalintucker.lnk") -Force
+}
+
 Write-Host ""
-Write-Host "Done. Open the Start menu and click 'nopalintucker'."
+Write-Host "Done. Double-click 'nopalintucker' on your Desktop (or find it in the Start menu)."

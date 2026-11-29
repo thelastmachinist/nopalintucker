@@ -33,7 +33,7 @@ section for findings that still need a date, and a numbered references list.
 ## Windows: one-click sandbox with a GUI (no terminal)
 
 `windows/install.ps1` creates a **separate** WSL distro called `nopalintucker` (your other distros
-aren't touched), installs everything inside it, and adds two Start menu entries:
+aren't touched), installs everything inside it, and adds a **Desktop shortcut** plus two Start menu entries:
 
 - **nopalintucker**: starts the GUI in the background and opens it in your browser (http://127.0.0.1:8765)
 - **Stop nopalintucker**: shuts the sandbox down

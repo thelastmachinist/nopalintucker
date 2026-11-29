@@ -7,4 +7,5 @@ if ($answer -ne $Distro) { Write-Host "Cancelled."; exit 1 }
 wsl.exe --terminate $Distro 2>$null | Out-Null
 wsl.exe --unregister $Distro
 Remove-Item -Recurse -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "nopalintucker") -ErrorAction SilentlyContinue
+Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Desktop")) "nopalintucker.lnk") -ErrorAction SilentlyContinue
 Write-Host "Removed."
