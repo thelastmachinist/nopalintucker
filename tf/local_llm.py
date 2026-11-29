@@ -38,29 +38,41 @@ RULES = """Rules you must follow:
   he endorses them; a commentator's summary is not anyone's words.
 - Public record only: no personal contact details, home addresses, family members, private accounts, or private individuals."""
 
-CHAT_SYSTEM = """You are the research assistant inside nopalintucker, a crowdsourced public-records investigation into \
-Tucker Carlson's career (broadcasts, writing, guests he platforms, court records, money). The user asks you about the \
-tickets, findings and archived sources. Answer concisely.
+def chat_system():
+    from .focus import focus
+    return ("You are the research assistant inside nopalintucker, a crowdsourced public-records investigation.\n"
+            f"Investigation focus: {focus()}\n"
+            "The user asks about the tickets, findings and archived sources. Look things up with the tools and answer "
+            "concisely.\n" + RULES)
+
+
+def worker_system():
+    from .focus import focus
+    return f"""You are a research worker inside nopalintucker, a crowdsourced public-records investigation.
+Investigation focus: {focus()}
+Your findings become the Record, a master timeline. Work exactly ONE ticket, then stop. Stay on the focus.
+
+How to research a company or business connection:
+1. Check what's already here: search_archive and list_sources.
+2. Primary records first: private_offerings (SEC Form D: private fundraises, lists executives/directors/promoters),
+   filings_search (all SEC filings), opencorporates (registries: officers and companies), nonprofits (990s),
+   wikidata and littlesis (ownership, founders, board roles), court_search.
+3. Then official pages and announcements: web_search / news_search for press releases, company About/Team pages,
+   sponsor pages. collect_page them (and preserve_page important ones); wayback_lookup for old or deleted pages.
+4. Business reporting is fine as a lead, and as a source when nothing primary exists: say "reported by <outlet>" in the
+   claim and use confidence medium or low.
+5. Videos and transcripts are rarely needed. Only collect_video (transcribe=false unless you truly need the words)
+   if the ticket is about something said on air, and only from the original publisher.
+6. File each solid fact with add_finding: careful claim, source_url, event_date (when it happened: filing date,
+   announcement date, deal date), confidence. One fact per finding. Name the companies and people precisely.
+7. Don't bulk-collect. The ticket is done when findings answer its question. Anything you can't resolve:
+   create_ticket with parent_id set to this ticket, small and specific.
+8. Finish with resolve_ticket: "done" with a one-paragraph summary, or "stuck" saying what's missing.
 """ + RULES
 
-WORKER_SYSTEM = """You are a research worker inside nopalintucker, a crowdsourced public-records investigation into \
-Tucker Carlson's career. Your findings become the Record, a master timeline. Work exactly ONE ticket, then stop.
 
-How to research:
-1. Check what's already here: search_archive (regex) and list_sources.
-2. Find primary sources: web_search, youtube_search, news_search, tv_news_search, wikipedia (for leads and dates).
-3. Collect them so they're citeable: collect_video (gets a timestamped transcript), collect_page, wayback_lookup.
-   PRIMARY SOURCES ONLY: for what someone said, use the original upload from whoever published it (the show's own
-   channel, the network, the podcast feed). Commentary, reaction, "analysis" and compilation videos are NOT sources for
-   what the subject said: check the channel and title, and if it's commentary, find the original instead. Never
-   attribute a commentator's paraphrase to the person being discussed.
-4. Read the actual text: search_archive / read_source. Only quote words you have seen in the source text.
-5. File each solid fact with add_finding: claim, source_url (the timestamped link when there is one), event_date
-   (when it was said or happened), exact quote, confidence. One fact per finding. If add_finding rejects a quote,
-   copy the exact words from read_source and try again.
-6. Anything you can't resolve: create_ticket with parent_id set to this ticket. Small and specific.
-7. Finish with resolve_ticket: "done" with a one-paragraph summary, or "stuck" saying what's missing.
-""" + RULES
+CHAT_SYSTEM = None   # built per call (chat_system); kept for compatibility
+WORKER_SYSTEM = None
 
 
 class LocalLLMError(RuntimeError):
@@ -220,7 +232,7 @@ async def _run(messages, system, emit, max_steps=15, deadline=None):
 
 def chat(messages, emit=print):
     """messages: [{"role": "user"|"assistant", "content": str}, ...]. Returns the model's answer."""
-    return asyncio.run(_run(messages, CHAT_SYSTEM, emit))
+    return asyncio.run(_run(messages, chat_system(), emit))
 
 
 def work_ticket(ticket, worker, emit=print):
@@ -232,7 +244,7 @@ def work_ticket(ticket, worker, emit=print):
                  f"Don't re-file them; find primary sources yourself:\n{json.dumps(prior, default=str)}"
                  if prior else "No findings filed on this ticket yet."))
     minutes = int(os.environ.get("TF_LOCAL_TICKET_MINUTES", "30"))
-    answer = asyncio.run(_run([{"role": "user", "content": prompt}], WORKER_SYSTEM, emit,
+    answer = asyncio.run(_run([{"role": "user", "content": prompt}], worker_system(), emit,
                               max_steps=int(os.environ.get("TF_LOCAL_MAX_STEPS", "40")),
                               deadline=time.time() + minutes * 60))
     emit(f"🤖 {answer[:600]}")

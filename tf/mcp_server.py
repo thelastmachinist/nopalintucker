@@ -17,7 +17,9 @@ Open a ticket for anything you can't resolve."""
 
 
 def build():
-    server = MCPServer("nopalintucker", instructions=INSTRUCTIONS, version="0.2.0")
+    from .focus import focus
+    server = MCPServer("nopalintucker", instructions=INSTRUCTIONS + "\n\nCurrent investigation focus: " + focus(),
+                       version="0.3.0")
     for fn in tools.ALL:
         server.tool()(fn)
     return server

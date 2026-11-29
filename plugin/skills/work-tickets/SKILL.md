@@ -21,6 +21,13 @@ The nopalintucker sandbox must be running (Start menu > **nopalintucker**). Its 
 5. Anything you can't resolve becomes `create_ticket(..., parent_id=<this ticket>)`: small, concrete, self-contained.
 6. `resolve_ticket(ticket_id, "done" | "stuck", summary)`.
 
+## Focus
+
+Follow the investigation focus in the MCP server's instructions (by default: his connections to private companies,
+meaning ownership, investors, funding, partners, officer/board roles, sponsors, money flows). Primary records first:
+`private_offerings` (SEC Form D), `filings_search`, `opencorporates`, `nonprofits`, `wikidata`, `littlesis`, official
+pages and press releases. Business reporting is a lead, or a source marked "reported by" when nothing primary exists.
+
 ## Rules
 
 - No source, no finding. Quotes are exact words. Interpretation goes in the claim, not the quote.

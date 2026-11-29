@@ -12,6 +12,17 @@ box), and one rule:
 
 > **No source, no finding.** Every finding needs a primary-source URL, plus a timestamp for audio/video.
 
+## Investigation focus
+
+Every model (the autopilot, the chat window, the ticket planner, Claude via the plugin) follows one focus statement,
+editable in **Settings > Investigation focus** (`tf/focus.py`). The default is **Tucker Carlson's connections to
+private companies**: companies he founded, owns or invested in; who funds his ventures; partners, officers and board
+roles; sponsors and commercial deals; sales of stakes; and money flows. That means primary records first: SEC
+filings (`private_offerings` for Form D private fundraises, `filings_search`), business registries (`opencorporates`,
+token in Settings), nonprofit 990s, `wikidata` and `littlesis` ownership data, court records, and official pages and
+press releases. Broadcasts and transcription are off by default (`collect_video(transcribe=false)`), and bulk
+collection is capped.
+
 ## The Record: where everything ends up
 
 Every finding is compiled into **one long, sourced timeline article**: *Tucker Carlson: The Record*.

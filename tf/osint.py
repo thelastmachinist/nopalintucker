@@ -484,7 +484,8 @@ def littlesis(name):
 
 
 def wikidata(name):
-    """Career skeleton from Wikidata: employers (P108), positions held (P39), memberships (P463), with dates."""
+    """Wikidata facts with dates, for a person or a company: employers, positions, memberships, education, owned by,
+    founded by, subsidiaries, parent org, owner of, CEO, chair, board members, director/manager."""
     hits = _get("https://www.wikidata.org/w/api.php", params={
         "action": "wbsearchentities", "search": name, "language": "en", "format": "json", "limit": 1}).json()
     if not hits.get("search"):
@@ -492,7 +493,7 @@ def wikidata(name):
     qid = hits["search"][0]["id"]
     q = f"""
     SELECT ?propLabel ?valueLabel ?start ?end WHERE {{
-      VALUES ?p {{ p:P108 p:P39 p:P463 p:P69 }}
+      VALUES ?p {{ p:P108 p:P39 p:P463 p:P69 p:P127 p:P112 p:P355 p:P749 p:P1830 p:P169 p:P488 p:P3320 p:P1037 }}
       wd:{qid} ?p ?st . ?st ?ps ?value .
       ?prop wikibase:claim ?p ; wikibase:statementProperty ?ps .
       OPTIONAL {{ ?st pq:P580 ?start }} OPTIONAL {{ ?st pq:P582 ?end }}
@@ -632,6 +633,39 @@ def youtube_channel_search(query, channel="@TuckerCarlson", limit=8):
              "date": e.get("upload_date")} for e in list(info.get("entries") or [])[:int(limit)]]
 
 
+def opencorporates(query, kind="officers", jurisdiction=""):
+    """Business registries worldwide via OpenCorporates. kind='officers' finds roles a person holds (officer, director,
+    agent) with the company; kind='companies' finds companies by name. Needs OPENCORPORATES_API_TOKEN (free for
+    journalists). Personal addresses are dropped."""
+    token = os.environ.get("OPENCORPORATES_API_TOKEN")
+    if not token:
+        return [{"error": "OpenCorporates needs an API token (free for journalists: opencorporates.com/api_accounts/new). "
+                          "Add it in Settings. Meanwhile use web_search for state registry records and filings_search."}]
+    params = {"q": query, "api_token": token, "per_page": 30}
+    if jurisdiction:
+        params["jurisdiction_code"] = jurisdiction
+    data = _get(f"https://api.opencorporates.com/v0.4/{kind}/search", params=params).json()["results"]
+    out = []
+    if kind == "officers":
+        for o in data.get("officers", []):
+            o = o["officer"]; c = o.get("company") or {}
+            row = {"name": o.get("name"), "position": o.get("position"), "start": o.get("start_date"),
+                   "end": o.get("end_date"), "company": c.get("name"), "company_number": c.get("company_number"),
+                   "jurisdiction": c.get("jurisdiction_code"), "url": o.get("opencorporates_url")}
+            db.upsert_source(row["url"], "registry", f"{row['name']} - {row['position']} - {row['company']}",
+                             row["start"], None, row)
+            out.append(row)
+    else:
+        for c in data.get("companies", []):
+            c = c["company"]
+            row = {"name": c.get("name"), "number": c.get("company_number"), "jurisdiction": c.get("jurisdiction_code"),
+                   "status": c.get("current_status"), "incorporated": c.get("incorporation_date"),
+                   "dissolved": c.get("dissolution_date"), "type": c.get("company_type"), "url": c.get("opencorporates_url")}
+            db.upsert_source(row["url"], "registry", row["name"], row["incorporated"], None, row)
+            out.append(row)
+    return out
+
+
 def wikipedia(title):
     """Fetch a Wikipedia article's plain text into the archive (searchable). Good for timelines and leads to sources;
     cite the primary sources it points to, not Wikipedia itself, where you can."""
@@ -661,4 +695,5 @@ TOOLS = {
     "certs": certs, "rdap": rdap, "subdomains": subdomains,
     "exif": exif, "keyframes": keyframes,
     "web_search": web_search, "news_search": news_search, "youtube_search": youtube_search, "wikipedia": wikipedia,
+    "opencorporates": opencorporates,
 }

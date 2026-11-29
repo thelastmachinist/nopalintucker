@@ -163,6 +163,8 @@ dialog::backdrop{background:#0008}
 <!-- SETTINGS -->
 <section id="settings">
   <div class="panel" style="max-width:640px">
+    <label>Investigation focus (every model follows this; leave empty for the default)</label>
+    <textarea id="s_TF_FOCUS" rows="5" placeholder="loading default…"></textarea>
     <label>Your worker name (shows on tickets & findings)</label><input id="s_TF_WORKER">
     <label>Anthropic API key (for the agent)</label><input id="s_ANTHROPIC_API_KEY" type="password" autocomplete="off">
     <label>Model</label><input id="s_TF_MODEL" placeholder="claude-opus-5-5">
@@ -170,6 +172,7 @@ dialog::backdrop{background:#0008}
     <div class="row"><div><label>Keep local model loaded for</label><input id="s_TF_LOCAL_KEEPALIVE" placeholder="15m  (-1 = always, 0 = unload right away)"></div>
     <div><label>Local context (tokens)</label><input id="s_TF_LOCAL_CTX" placeholder="8192"></div></div>
     <label>Extra original-publisher channels (comma-separated; e.g. a guest's own show)</label><input id="s_TF_PRIMARY_CHANNELS" placeholder="Martyr Made, ...">
+    <label>OpenCorporates API token (business registries; free for journalists)</label><input id="s_OPENCORPORATES_API_TOKEN" type="password" autocomplete="off">
     <label>CourtListener token (free at courtlistener.com)</label><input id="s_COURTLISTENER_TOKEN" type="password" autocomplete="off">
     <label>FEC API key (optional; DEMO_KEY otherwise)</label><input id="s_FEC_API_KEY" type="password" autocomplete="off">
     <label>User-Agent for SEC/archive requests</label><input id="s_TF_USER_AGENT" placeholder="tuckerfile-research/0.1">
@@ -363,8 +366,8 @@ async function runAgent(tid){
 function agentOn(id){ $('#dlg').close(); document.querySelector('nav button[data-tab=agent]').click(); runAgent(id); }
 
 // settings
-const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','TF_PRIMARY_CHANNELS','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
-async function loadSettings(){ const s=await api('/api/settings'); if($('#apauto')) $('#apauto').checked = !!s.TF_AUTOPILOT_AUTOSTART; SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
+const SKEYS=['TF_FOCUS','OPENCORPORATES_API_TOKEN','TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','TF_PRIMARY_CHANNELS','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
+async function loadSettings(){ fetch('/api/focus').then(r=>r.json()).then(f=>{ const el=$('#s_TF_FOCUS'); if(el) el.placeholder=f.default; }); const s=await api('/api/settings'); if($('#apauto')) $('#apauto').checked = !!s.TF_AUTOPILOT_AUTOSTART; SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
 async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
 async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }
 

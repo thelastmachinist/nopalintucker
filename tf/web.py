@@ -20,8 +20,9 @@ app = Flask(__name__)
 SETTINGS_PATH = os.path.join(db.DATA, "settings.json")
 SETTING_KEYS = ["ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "TF_WORKER", "TF_USER_AGENT", "TF_MODEL",
                 "TF_LOCAL_MODEL", "TF_LOCAL_KEEPALIVE", "TF_LOCAL_CTX", "TF_AUTOPILOT_AUTOSTART",
-                "TF_AUTOPILOT_NEW", "TF_AUTOPILOT_DAILY_NEW", "TF_PRIMARY_CHANNELS"]
-SECRET_KEYS = {"ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY"}
+                "TF_AUTOPILOT_NEW", "TF_AUTOPILOT_DAILY_NEW", "TF_PRIMARY_CHANNELS", "TF_FOCUS",
+                "OPENCORPORATES_API_TOKEN"]
+SECRET_KEYS = {"ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "OPENCORPORATES_API_TOKEN"}
 
 
 # ------------------------------------------------------------------ settings
@@ -268,6 +269,12 @@ def api_analysis():
         guests = [{"guest": f"(guests unavailable: {e})", "appearances": 0, "first": "", "last": ""}]
     return jsonify({"entities": analyze.top_entities(request.args.get("label") or None, 60),
                     "guests": guests, "timeline": analyze.timeline()})
+
+
+@app.get("/api/focus")
+def api_focus():
+    from .focus import DEFAULT_FOCUS, focus
+    return jsonify({"focus": focus(), "default": DEFAULT_FOCUS})
 
 
 @app.get("/api/settings")

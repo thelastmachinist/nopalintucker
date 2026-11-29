@@ -159,12 +159,14 @@ SERVER_TOOLS = [
 
 
 def work_ticket(ticket, worker, max_iterations=40, verbose=True):
+    from .focus import focus
     client = anthropic.Anthropic()
     tools = make_tools(worker, ticket["id"]) + SERVER_TOOLS
     prior = db.list_findings(ticket["id"])
     msg = (f"Ticket #{ticket['id']} [{ticket['kind']}] {ticket['title']}\n\n{ticket['body']}\n\n"
            f"Existing findings on this ticket: {json.dumps(prior, default=str) if prior else 'none'}")
-    kwargs = dict(model=MODEL, max_tokens=16000, system=SYSTEM, tools=tools,
+    kwargs = dict(model=MODEL, max_tokens=16000, system=SYSTEM + "\n\nCurrent investigation focus (takes precedence "
+                  "over the general description above): " + focus(), tools=tools,
                   messages=[{"role": "user", "content": msg}],
                   output_config={"effort": "high"}, max_iterations=max_iterations)
     def messages():

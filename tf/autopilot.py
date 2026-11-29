@@ -44,10 +44,9 @@ def _env_int(name, default):
         return default
 
 
-GEN_PROMPT = """You plan research for nopalintucker, a crowdsourced public-records investigation into Tucker Carlson's \
-career: what he has said on air and in print, who he has platformed, his employers and media companies, and the \
-organizations and money around them. A focus is documenting antisemitic rhetoric, conspiracy theories and the people he \
-amplifies, accurately and in context. Findings feed the Record, a master timeline.
+GEN_PROMPT = """You plan research for nopalintucker, a crowdsourced public-records investigation.
+Investigation focus: {focus}
+Findings feed the Record, a master timeline.
 
 Current state of the Record:
 {overview}
@@ -55,13 +54,15 @@ Current state of the Record:
 Existing tickets (don't duplicate these):
 {titles}
 
-Propose up to {n} NEW research tickets that fill the biggest gaps (eras with few findings, undated findings, specific \
-broadcasts, interviews, columns, lawsuits, companies). Each must be answerable from public sources (broadcasts, \
-transcripts, archived pages, court or corporate filings). Public record only: no personal contact details, home \
-addresses, family members, private accounts or private individuals.
+Propose up to {n} NEW tickets that move the investigation forward on its focus: specific companies, investors,
+deals, filings, officers, sponsors or money flows to pin down, especially leads raised by existing findings and
+ticket resolutions. Each ticket must be ONE specific question that cited findings can answer from public records
+(filings, registries, official pages, court records, business reporting). No "collect everything" tickets, no
+broadcasts or opinions unless tied to a business relationship. Public record only: no personal contact details,
+home addresses, family members' private lives, private accounts or private individuals.
 
 Reply with JSON only: {{"tickets": [{{"title": "...", "body": "what's known, where to look, exactly what to find", \
-"kind": "research|collect|transcribe|verify", "priority": 1|2|3}}]}}"""
+"kind": "research|verify", "priority": 1|2|3}}]}}"""
 
 
 def generate_tickets():
@@ -79,7 +80,9 @@ def generate_tickets():
     titles = "\n".join(f"- [{t['status']}] {t['title']}" for t in db.list_tickets(limit=300)) or "(none)"
     STATE["phase"] = "planning new tickets"
     emit("queue empty: planning new tickets from the Record's gaps")
-    raw = local_llm._ollama_chat([{"role": "user", "content": GEN_PROMPT.format(overview=overview, titles=titles, n=room)}],
+    from .focus import focus
+    raw = local_llm._ollama_chat([{"role": "user", "content": GEN_PROMPT.format(focus=focus(), overview=overview,
+                                                                               titles=titles, n=room)}],
                                  fmt="json")["content"]
     try:
         items = json.loads(raw).get("tickets", [])
@@ -105,7 +108,7 @@ def run(stop=None):
     stop = stop or _stop
     STATE.update(running=True, started=time.time(), phase="starting")
     emit("autopilot started")
-    since_compile = 0
+    findings_at_compile = len(db.list_findings(limit=100000))
     idle = 0
     while not stop.is_set():
         try:
@@ -138,14 +141,15 @@ def run(stop=None):
             STATE["done" if res["status"] == "done" else "stuck"] += 1
             emit(f"  → #{t['id']} {res['status']} in {int(time.time() - t0)}s: {(res.get('resolution') or '')[:160]}")
             STATE["current"] = None
-            since_compile += 1
-            if since_compile >= _env_int("TF_AUTOPILOT_RECOMPILE", 10):
-                STATE["phase"] = "recompiling the Record"
+            n_findings = len(db.list_findings(limit=100000))
+            if n_findings > findings_at_compile:  # new findings: bring the Record's summaries up to date (~10 s)
+                STATE["phase"] = "updating the Record"
+                emit(f"  📜 {n_findings - findings_at_compile} new finding(s): updating the Record")
                 try:
                     record.compile_summaries(emit=emit)
                 except Exception as e:
                     emit(f"  record compile failed: {e}")
-                since_compile = 0
+                findings_at_compile = n_findings
         except Exception as e:  # never let one bad iteration kill the loop
             STATE["errors"] += 1
             emit(f"⚠️  loop error: {type(e).__name__}: {e}")

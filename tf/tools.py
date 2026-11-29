@@ -324,9 +324,10 @@ def wikipedia(title: str) -> str:
 
 # ------------------------------------------------------------------ collection (typed wrappers for small models)
 
-def collect_video(url: str, transcribe: bool = True) -> str:
-    """Pull one video (YouTube or any yt-dlp-supported site) into the archive with a timestamped transcript: captions
-    first, local Parakeet transcription if captions aren't available. Returns the source id to read_source."""
+def collect_video(url: str, transcribe: bool = False) -> str:
+    """Pull one video into the archive with its captions as a timestamped transcript. Rarely needed for business
+    research. transcribe=true also runs local Parakeet transcription when there are no captions (slow on long videos;
+    only when you truly need the words). Returns the source id to read_source."""
     try:
         rows = osint.youtube(url, limit=1, subs=True, transcribe=transcribe)
     except Exception as e:
@@ -363,10 +364,10 @@ def wayback_lookup(url_pattern: str, frm: str = "", to: str = "", limit: int = 5
     return _safe(osint.wayback, url_pattern, frm or None, to or None, limit, fetch)
 
 
-def tv_news_search(query: str, rows: int = 25) -> str:
+def tv_news_search(query: str, rows: int = 20) -> str:
     """Search the Internet Archive TV News Archive (cable news broadcasts, e.g. Tucker Carlson Tonight), e.g.
     query='title:("Tucker Carlson Tonight") AND date:[2019-01-01 TO 2019-01-31]'."""
-    return _safe(osint.tvnews, query, "TV-FOXNEWSW", rows)
+    return _safe(osint.tvnews, query, "TV-FOXNEWSW", min(int(rows), 50))
 
 
 def court_search(query: str) -> str:
@@ -374,9 +375,39 @@ def court_search(query: str) -> str:
     return _safe(osint.courts, query)
 
 
-def filings_search(query: str) -> str:
-    """Search SEC filings full text (companies, investors, officers)."""
-    return _safe(osint.edgar, query)
+def filings_search(query: str, forms: str = "") -> str:
+    """Search the full text of SEC filings since 2001 (companies, investors, officers, deals). forms: optional, e.g.
+    "D" (private offerings), "8-K", "S-1", "13D", "SC 13G"."""
+    return _safe(osint.edgar, query, forms or None)
+
+
+def private_offerings(query: str) -> str:
+    """SEC Form D filings: private fundraises by companies (amount offered/sold, date, and 'related persons': executive
+    officers, directors and promoters). The best primary source for who's behind and funding a private company."""
+    return _safe(osint.edgar, query, "D")  # EDGAR full-text search takes one form code here; "D,D/A" returns nothing
+
+
+def opencorporates(query: str, kind: str = "officers", jurisdiction: str = "") -> str:
+    """Business registries (OpenCorporates). kind="officers": companies where a person is/was an officer, director or
+    agent. kind="companies": find a company by name (status, incorporation date, jurisdiction). jurisdiction e.g. us_de."""
+    return _safe(osint.opencorporates, query, kind, jurisdiction)
+
+
+def wikidata(name: str) -> str:
+    """Wikidata facts with dates for a person or company: employers, positions, owned by, founded by, subsidiaries,
+    parent organization, owner of, CEO, chair, board members. Good for leads; cite primary records where possible."""
+    return _safe(osint.wikidata, name)
+
+
+def littlesis(name: str) -> str:
+    """LittleSis power-mapping: a person's or organization's positions, board seats, ownership, donations and
+    transactions with dates (family/social links excluded)."""
+    return _safe(osint.littlesis, name)
+
+
+def nonprofits(query: str, filings: bool = True) -> str:
+    """ProPublica Nonprofit Explorer: find nonprofits and their 990 filings (revenue, PDFs with officers and grants)."""
+    return _safe(osint.nonprofits, query, filings)
 
 
 def list_collectors() -> str:
@@ -394,6 +425,10 @@ def run_collector(tool: str, args_json: str = "{}") -> str:
         return f"unknown collector {tool!r}; see list_collectors"
     try:
         args = json.loads(args_json or "{}") if isinstance(args_json, str) else dict(args_json)
+        # no bulk collection: an unattended worker once spent 10 minutes indexing 1,000 broadcasts for zero findings
+        for k, cap in (("pages", 1), ("rows", 50), ("limit", 50), ("maxrecords", 50)):
+            if isinstance(args.get(k), int) and args[k] > cap:
+                args[k] = cap
         return _out(fn(**args))
     except Exception as e:
         return f"collector error: {type(e).__name__}: {e}"
@@ -403,5 +438,6 @@ ALL = [list_tickets, get_ticket, create_ticket, claim_ticket, resolve_ticket,
        list_findings, add_finding, date_finding, timeline, record_overview,
        search_archive, list_sources, read_source, top_entities, mentions, extract_entities,
        web_search, news_search, youtube_search, wikipedia,
-       collect_video, collect_page, preserve_page, wayback_lookup, tv_news_search, court_search, filings_search,
+       private_offerings, filings_search, opencorporates, wikidata, littlesis, nonprofits, court_search,
+       collect_page, preserve_page, wayback_lookup, collect_video, tv_news_search,
        list_collectors, run_collector]
