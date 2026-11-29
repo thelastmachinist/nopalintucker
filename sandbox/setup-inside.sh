@@ -25,6 +25,8 @@ default = $U
 systemd = false
 CONF
 
+rmdir /mnt/c /mnt/d 2>/dev/null || true  # empty leftovers from first boot
+
 echo "== user '$U' (no password, no sudo)"
 id -u $U >/dev/null 2>&1 || useradd -m -s /bin/bash $U
 
