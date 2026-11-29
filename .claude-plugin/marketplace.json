@@ -1,0 +1,11 @@
+{
+  "name": "nopalintucker",
+  "owner": { "name": "thelastmachinist" },
+  "plugins": [
+    {
+      "name": "nopalintucker",
+      "source": "./plugin",
+      "description": "Connects Claude to the nopalintucker sandbox's MCP server: tickets, cited findings, archive search and public-records collectors."
+    }
+  ]
+}

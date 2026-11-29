@@ -113,6 +113,7 @@ def main():
     a.add_argument("--ticket", type=int)
     a.add_argument("--kind")
     a.add_argument("--worker")
+    a.add_argument("--engine", choices=["local", "claude"], default="local")
 
     b = sub.add_parser("board")
     b.add_argument("--out")
@@ -120,6 +121,12 @@ def main():
     gu = sub.add_parser("gui")
     gu.add_argument("--host", default="127.0.0.1")
     gu.add_argument("--port", type=int, default=8765)
+
+    mc = sub.add_parser("mcp", help="run the MCP server (all tools, for any MCP client)")
+    mc.add_argument("--port", type=int, default=8766)
+    mc.add_argument("--stdio", action="store_true")
+    lc = sub.add_parser("ask", help="ask the local model a question (uses tools over MCP)")
+    lc.add_argument("question")
 
     sy = sub.add_parser("sync")
     sy.add_argument("direction", choices=["export", "import"])
@@ -202,8 +209,12 @@ def main():
             print(f"{r['published'] or r['timestamp'] or '????':12s} [{r['confidence']}] {r['claim']}\n{'':14s}{r['source_url']}")
 
     elif args.cmd == "agent":
-        from tf import agent
-        agent.loop(args.worker, args.kind, args.once, args.ticket)
+        if args.engine == "local":
+            from tf import local_llm
+            local_llm.loop(args.worker, args.kind, args.once, args.ticket)
+        else:
+            from tf import agent
+            agent.loop(args.worker, args.kind, args.once, args.ticket)
 
     elif args.cmd == "board":
         print("wrote", board.build(args.out))
@@ -211,6 +222,14 @@ def main():
     elif args.cmd == "gui":
         from tf import web
         web.serve(args.host, args.port)
+
+    elif args.cmd == "mcp":
+        from tf import mcp_server
+        mcp_server.serve(port=args.port, stdio=args.stdio)
+
+    elif args.cmd == "ask":
+        from tf import local_llm
+        print(local_llm.chat([{"role": "user", "content": args.question}]))
 
     elif args.cmd == "sync":
         if args.direction == "export":

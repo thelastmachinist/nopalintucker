@@ -1,6 +1,7 @@
 anthropic>=1.0
 requests
 flask
+mcp>=2.3
 beautifulsoup4
 yt-dlp[default,curl-cffi]
 feedparser

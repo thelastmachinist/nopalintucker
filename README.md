@@ -38,6 +38,44 @@ The GUI covers everything the CLI does: ticket board, collectors (with live job 
 timestamped links, findings, spaCy analysis, the Claude agent, settings (API keys), sync, and
 updating the code. To remove it all, run `windows\uninstall.ps1`, which deletes the distro and its data.
 
+## Tools over MCP
+
+Every tool is published by one MCP server inside the sandbox at `http://127.0.0.1:8766/mcp`, started
+alongside the GUI. That covers tickets, findings, archive search and reading, entities, and all the
+collectors. Every model uses the same server, and the rules that matter (no finding without a source
+URL, no collectors that look up people's accounts) are enforced in the tools themselves, not just in prompts.
+
+```
+local model (Ollama) ─┐
+Claude Code / Desktop ─┼─ MCP ─▶ tf/mcp_server.py ─▶ tickets · findings · archive · collectors
+any MCP client ───────┘
+```
+
+## Local model + chat window
+
+The sandbox runs [`gemma-4-12B-it-uncensored-heretic`](https://huggingface.co/llmfan46/gemma-4-12B-it-uncensored-heretic)
+(Q4_K_M GGUF, about 8.5 GB) on your GPU with Ollama, installed per-user inside the sandbox on a private port (11535).
+
+- **Chat**: the 💬 button at the bottom right of the GUI. Ask about tickets, findings and sources; it
+  looks things up with the MCP tools and cites what it finds.
+- **Ticket worker**: on the Agent tab, choose the engine "local model". It claims tickets, files cited findings and opens child tickets.
+- **Settings**: model name, how long it stays in VRAM (`15m` by default; `-1` keeps it loaded), and context size (8K).
+- CLI: `python harness.py ask "what do we have on the Fuentes interview?"` and `python harness.py agent --engine local`.
+
+The model uses about 9 GB of VRAM while loaded. If another app needs the card, lower the keep-alive.
+
+## Claude plugin (Claude Code / desktop app)
+
+This repo is also a Claude Code plugin marketplace. The plugin connects Claude to the sandbox's MCP
+server and adds a `work-tickets` skill, so it uses your Claude plan instead of an API key. With the sandbox running:
+
+```
+/plugin marketplace add thelastmachinist/nopalintucker
+/plugin install nopalintucker@nopalintucker
+```
+
+Then ask Claude to "work the next nopalintucker ticket" or run `/nopalintucker:work-tickets`.
+
 ## Quick start (CLI)
 
 ```bash

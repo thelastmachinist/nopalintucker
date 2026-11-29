@@ -1,0 +1,5 @@
+{
+  "name": "nopalintucker",
+  "version": "0.2.0",
+  "description": "Work nopalintucker investigation tickets from Claude: search the archive, run public-records collectors, file cited findings. Needs the sandbox running (Start menu > nopalintucker)."
+}

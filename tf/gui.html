@@ -46,8 +46,23 @@ pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto;max-heig
 .s-running{color:var(--warn)}.s-done{color:var(--ok)}.s-error{color:var(--accent)}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(760px,94vw);padding:20px}
 dialog::backdrop{background:#0008}
-.toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;z-index:20}
+.toast{position:fixed;bottom:16px;left:16px;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;display:none;z-index:20}
 .muted{color:var(--mute)}
+#chatfab{position:fixed;right:18px;bottom:18px;width:56px;height:56px;border-radius:50%;background:var(--accent);color:#fff;border:0;font-size:24px;cursor:pointer;box-shadow:0 4px 14px #0005;z-index:30}
+#chat{position:fixed;right:18px;bottom:86px;width:min(400px,calc(100vw - 32px));height:min(560px,calc(100vh - 120px));background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 40px #0006;display:none;flex-direction:column;z-index:30}
+#chat.on{display:flex}
+#chat .hd{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:700}
+#chat .hd .dot{width:8px;height:8px;border-radius:50%;background:var(--mute);flex:none}
+#chat .hd .dot.up{background:var(--ok)}#chat .hd .dot.down{background:var(--accent)}
+#chat .hd small{font-weight:400;color:var(--mute);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chat .msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:88%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;word-wrap:break-word;line-height:1.4}
+.m.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.m.assistant{align-self:flex-start;background:var(--code);border-bottom-left-radius:4px}
+.m.assistant a{word-break:break-all}
+.steps{align-self:flex-start;font:11px/1.5 ui-monospace,Consolas,monospace;color:var(--mute);max-width:95%;white-space:pre-wrap}
+#chat form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+#chat textarea{min-height:40px;max-height:120px;flex:1;resize:none}
 </style>
 </head>
 <body>
@@ -112,8 +127,9 @@ dialog::backdrop{background:#0008}
 <!-- AGENT -->
 <section id="agent">
   <div class="panel">
-    <p style="margin-top:0">Claude claims a ticket, digs through the archive and the web, files cited findings, and opens new tickets for what it can't crack. Uses your API key (Settings) and bills it.</p>
+    <p style="margin-top:0">A worker claims a ticket, digs through the archive with the tools (over MCP), files cited findings, and opens new tickets for what it can't crack. <b>Local model</b> runs on your GPU inside the sandbox, free. <b>Claude (API)</b> uses your API key and bills it.</p>
     <div class="row"><div><label>Specific ticket # (optional)</label><input id="aticket" type="number" placeholder="next open ticket"></div>
+    <div><label>Engine</label><select id="aengine"><option value="local">local model (GPU)</option><option value="claude">Claude (API key)</option></select></div>
     <div><label>Mode</label><select id="amode"><option value="once">one ticket</option><option value="all">keep going until the queue is empty</option></select></div>
     <div style="flex:0"><button class="btn" onclick="runAgent()">Start</button></div></div>
   </div>
@@ -126,6 +142,9 @@ dialog::backdrop{background:#0008}
     <label>Your worker name (shows on tickets & findings)</label><input id="s_TF_WORKER">
     <label>Anthropic API key (for the agent)</label><input id="s_ANTHROPIC_API_KEY" type="password" autocomplete="off">
     <label>Model</label><input id="s_TF_MODEL" placeholder="claude-opus-5-5">
+    <label>Local model (Ollama name)</label><input id="s_TF_LOCAL_MODEL" placeholder="hf.co/llmfan46/gemma-4-12B-it-uncensored-heretic-GGUF:Q4_K_M">
+    <div class="row"><div><label>Keep local model loaded for</label><input id="s_TF_LOCAL_KEEPALIVE" placeholder="15m  (-1 = always, 0 = unload right away)"></div>
+    <div><label>Local context (tokens)</label><input id="s_TF_LOCAL_CTX" placeholder="8192"></div></div>
     <label>CourtListener token (free at courtlistener.com)</label><input id="s_COURTLISTENER_TOKEN" type="password" autocomplete="off">
     <label>FEC API key (optional; DEMO_KEY otherwise)</label><input id="s_FEC_API_KEY" type="password" autocomplete="off">
     <label>User-Agent for SEC/archive requests</label><input id="s_TF_USER_AGENT" placeholder="tuckerfile-research/0.1">
@@ -148,6 +167,15 @@ dialog::backdrop{background:#0008}
   </div>
 </section>
 </main>
+
+<button id="chatfab" title="Ask the local model" onclick="toggleChat()">💬</button>
+<div id="chat">
+  <div class="hd"><span class="dot" id="cdot"></span>Ask about findings <small id="cmodel">local model</small>
+    <button class="btn ghost" style="padding:3px 8px" onclick="clearChat()" title="New conversation">↺</button>
+    <button class="btn ghost" style="padding:3px 8px" onclick="toggleChat()">✕</button></div>
+  <div class="msgs" id="cmsgs"></div>
+  <form onsubmit="sendChat();return false"><textarea id="cin" placeholder="e.g. What have we found about the Cooper interview?" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat()}"></textarea><button class="btn" id="csend">Send</button></form>
+</div>
 
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
 <div class="toast" id="toast"></div>
@@ -300,16 +328,48 @@ async function loadAnalysis(){
 // agent
 async function runAgent(tid){
   const ticket = tid || parseInt($('#aticket').value) || null;
-  const r = await api('/api/agent',{ticket_id:ticket, once:$('#amode').value==='once'});
+  const r = await api('/api/agent',{ticket_id:ticket, once:$('#amode').value==='once', engine:$('#aengine').value});
   watchJob(r.job,'#alog');
 }
 function agentOn(id){ $('#dlg').close(); document.querySelector('nav button[data-tab=agent]').click(); runAgent(id); }
 
 // settings
-const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
+const SKEYS=['TF_WORKER','ANTHROPIC_API_KEY','TF_MODEL','TF_LOCAL_MODEL','TF_LOCAL_KEEPALIVE','TF_LOCAL_CTX','COURTLISTENER_TOKEN','FEC_API_KEY','TF_USER_AGENT'];
 async function loadSettings(){ const s=await api('/api/settings'); SKEYS.forEach(k=>$('#s_'+k).value=s[k]||''); $('#worker').textContent=s.TF_WORKER?('worker: '+s.TF_WORKER):''; }
 async function saveSettings(){ const d={}; SKEYS.forEach(k=>d[k]=$('#s_'+k).value); await api('/api/settings',d); toast('saved'); loadSettings(); }
 async function sync(dir){ const r=await api('/api/sync/'+dir,{}); toast(dir+': '+JSON.stringify(r)); }
+
+// chat (local model, tools over MCP)
+let CHAT=[]; try{CHAT=JSON.parse(localStorage.getItem('chat')||'[]')}catch(e){}
+const linkify = s => esc(s).replace(/(https?:\/\/[^\s<)"']+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');
+function saveChat(){ try{localStorage.setItem('chat',JSON.stringify(CHAT.slice(-40)))}catch(e){} }
+function renderChat(steps){
+  const box=$('#cmsgs');
+  box.innerHTML = (CHAT.length? '' : '<div class="m assistant">Ask me anything about the tickets, findings or archived sources. I look things up with the same tools the workers use and cite what I find.</div>')
+    + CHAT.map(m=>`<div class="m ${m.role}">${m.role==='assistant'?linkify(m.content):esc(m.content)}</div>`).join('')
+    + (steps!==undefined ? `<div class="steps">${esc(steps)||'thinking…'}</div>` : '');
+  box.scrollTop = box.scrollHeight;
+}
+async function chatStatus(){
+  try{ const s=await fetch('/api/local/status').then(r=>r.json());
+    $('#cdot').className='dot '+(s.ollama&&s.pulled?'up':'down');
+    $('#cmodel').textContent = !s.ollama ? 'model runner offline' : !s.pulled ? 'model not downloaded' : (s.loaded?'loaded · ':'idle (first answer loads it) · ')+s.model.split('/').pop();
+  }catch(e){ $('#cdot').className='dot down'; }
+}
+function toggleChat(){ const c=$('#chat'); c.classList.toggle('on'); if(c.classList.contains('on')){ renderChat(); chatStatus(); $('#cin').focus(); } }
+function clearChat(){ CHAT=[]; saveChat(); renderChat(); }
+async function sendChat(){
+  const q=$('#cin').value.trim(); if(!q || $('#csend').disabled) return;
+  $('#cin').value=''; CHAT.push({role:'user',content:q}); saveChat(); renderChat('');
+  $('#csend').disabled=true;
+  try{
+    const r = await api('/api/chat',{messages:CHAT});
+    let j; do { await new Promise(s=>setTimeout(s,1200)); j = await fetch('/api/jobs/'+r.job).then(x=>x.json());
+      renderChat((j.log||'').split('\n').filter(l=>l.startsWith('🔧')||l.startsWith('(')).slice(-6).join('\n')); } while(j.status==='running');
+    CHAT.push({role:'assistant', content: j.status==='done' ? (j.result||'(no answer)') : '⚠️ '+((j.result&&j.result.error)||'failed')});
+  }catch(e){ CHAT.push({role:'assistant',content:'⚠️ '+(e.error||'request failed')}); }
+  saveChat(); renderChat(); $('#csend').disabled=false; chatStatus();
+}
 
 function openDlg(html){ $('#dlgbody').innerHTML=html; $('#dlg').showModal(); }
 

@@ -18,7 +18,8 @@ from . import analyze, board, db, osint
 
 app = Flask(__name__)
 SETTINGS_PATH = os.path.join(db.DATA, "settings.json")
-SETTING_KEYS = ["ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "TF_WORKER", "TF_USER_AGENT", "TF_MODEL"]
+SETTING_KEYS = ["ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY", "TF_WORKER", "TF_USER_AGENT", "TF_MODEL",
+                "TF_LOCAL_MODEL", "TF_LOCAL_KEEPALIVE", "TF_LOCAL_CTX"]
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "COURTLISTENER_TOKEN", "FEC_API_KEY"}
 
 
@@ -180,14 +181,37 @@ def api_collect():
 
 @app.post("/api/agent")
 def api_agent():
-    from . import agent
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return jsonify({"error": "Add your Anthropic API key in Settings first."}), 400
     d = request.json or {}
     tid = d.get("ticket_id") or None
     once = bool(d.get("once", True))
-    label = f"agent on #{tid}" if tid else ("agent: next ticket" if once else "agent: whole queue")
-    return jsonify({"job": start_job(label, agent.loop, f"agent:{worker_name()}", None, once, tid)})
+    engine = d.get("engine", "local")
+    label = (f"{engine} agent on #{tid}" if tid else
+             f"{engine} agent: next ticket" if once else f"{engine} agent: whole queue")
+    if engine == "claude":
+        from . import agent
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return jsonify({"error": "Add your Anthropic API key in Settings first (or use the local model)."}), 400
+        return jsonify({"job": start_job(label, agent.loop, f"claude:{worker_name()}", None, once, tid)})
+    from . import local_llm
+    st = local_llm.status()
+    if not st["ollama"] or not st["pulled"]:
+        return jsonify({"error": f"local model not ready: {st}"}), 400
+    return jsonify({"job": start_job(label, local_llm.loop, f"local:{worker_name()}", None, once, tid)})
+
+
+@app.post("/api/chat")
+def api_chat():
+    from . import local_llm
+    msgs = [m for m in (request.json or {}).get("messages", []) if m.get("role") in ("user", "assistant")][-20:]
+    if not msgs:
+        return jsonify({"error": "empty chat"}), 400
+    return jsonify({"job": start_job("chat", local_llm.chat, msgs)})
+
+
+@app.get("/api/local/status")
+def api_local_status():
+    from . import local_llm
+    return jsonify(local_llm.status())
 
 
 @app.post("/api/ner")
