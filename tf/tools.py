@@ -244,7 +244,20 @@ def list_sources(kind: str = "", query: str = "") -> str:
 
 def read_source(source_id: int, start_line: int = 0, n_lines: int = 100) -> str:
     """Read a slice of a source's transcript or text (max 300 lines per call). Page through long ones with start_line."""
-    return _out(analyze.read_text(source_id, start_line, min(n_lines, 300)) or "no text for that source")
+    res = analyze.read_text(source_id, start_line, min(n_lines, 300))
+    if res:
+        return _out(res)
+    s = db.get_source(source_id)
+    why = ""
+    if s:
+        try:
+            why = json.loads(s.get("meta") or "{}").get("transcript_error", "")
+        except ValueError:
+            pass
+    return (f"no transcript/text for source #{source_id}" + (f" ({why})" if why else "") +
+            ". Don't retry this. Options: a different upload (prefer original_publisher=true in youtube_search), the "
+            "podcast version (run_collector podcast with the show's RSS feed, transcribe=true), or a transcript page "
+            "(web_search for a transcript, then collect_page).")
 
 
 def top_entities(label: str = "", limit: int = 40) -> str:
@@ -283,8 +296,17 @@ def news_search(query: str, max_results: int = 8) -> str:
 
 
 def youtube_search(query: str, limit: int = 8) -> str:
-    """Search YouTube for videos (full episodes, interviews, clips). Then collect_video the right one."""
-    return _safe(osint.youtube_search, query, limit)
+    """Search YouTube for videos (full episodes, interviews, clips). original_publisher=true marks the subject's own
+    shows/networks: prefer those over re-uploads and commentary. Then collect_video the right one."""
+    try:
+        rows = osint.youtube_search(query, limit)
+    except Exception as e:
+        return f"error: {type(e).__name__}: {e}"
+    prim = primary_channels()
+    for r in rows:
+        r["original_publisher"] = (r.get("channel") or "").lower() in prim
+    rows.sort(key=lambda r: not r["original_publisher"])
+    return _out(rows)
 
 
 def wikipedia(title: str) -> str:
@@ -305,7 +327,12 @@ def collect_video(url: str, transcribe: bool = True) -> str:
     out = []
     for r in rows:
         sid, has_text = _source_id(r["url"])
-        out.append({**r, "source_id": sid, "has_transcript": has_text})
+        row = {**r, "source_id": sid, "has_transcript": has_text,
+               "original_publisher": (r.get("channel") or "").lower() in primary_channels()}
+        if not has_text:
+            row["transcript_error"] = osint.LAST_MEDIA_ERROR.get(r["url"].split("v=")[-1], "unknown")
+            row["next"] = "no transcript: don't read_source this; try another upload, the podcast feed, or a transcript page"
+        out.append(row)
     return _out(out or "nothing collected; check the URL")
 
 

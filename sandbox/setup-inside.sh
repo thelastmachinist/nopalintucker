@@ -50,6 +50,7 @@ sudo -u $U $H/venv/bin/python -m spacy download en_core_web_sm >/dev/null
 
 echo "== local model runner (Ollama, user-level) + model (~8.5 GB the first time)"
 sudo -u $U bash $H/nopalintucker/sandbox/install-llm.sh
+sudo -u $U bash $H/nopalintucker/sandbox/install-deno.sh
 [ "${TF_SKIP_MODEL:-0}" = 1 ] || sudo -u $U bash $H/nopalintucker/sandbox/pull-model.sh
 
 echo "== done"

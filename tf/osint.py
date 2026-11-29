@@ -209,10 +209,17 @@ def youtube(url, limit=50, subs=False, transcribe=False, engine="parakeet"):
             date = f"{date[:4]}-{date[4:6]}-{date[6:]}"
         db.upsert_source(vurl, "youtube", e.get("title"), date, text_path,
                          {"channel": e.get("channel") or info.get("channel"), "duration": e.get("duration")})
+        if not text_path and (subs or transcribe):
+            db.upsert_source(vurl, "youtube", None, None, None,
+                             {"channel": e.get("channel") or info.get("channel"), "duration": e.get("duration"),
+                              "transcript_error": LAST_MEDIA_ERROR.get(vid, "no captions available")})
         out.append({"url": vurl, "title": e.get("title"), "channel": e.get("channel") or info.get("channel"),
                     "date": date, "duration_min": round((e.get("duration") or info.get("duration") or 0) / 60),
                     "subs": bool(text_path)})
     return out
+
+
+LAST_MEDIA_ERROR = {}
 
 
 def _yt_subs(vurl, vid):
@@ -223,7 +230,8 @@ def _yt_subs(vurl, vid):
     try:
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([vurl])
-    except Exception:
+    except Exception as e:
+        LAST_MEDIA_ERROR[vid] = f"captions: {str(e)[:160]}"
         return None
     vtts = [f for f in os.listdir(MEDIA_DIR) if f.startswith(f"yt_{vid}") and f.endswith(".vtt")]
     if not vtts:
@@ -243,6 +251,7 @@ def _yt_audio(vurl, vid):
             return y.prepare_filename(info)
     except Exception as e:
         print(f"  audio download failed: {e}")
+        LAST_MEDIA_ERROR[vid] = (LAST_MEDIA_ERROR.get(vid, "") + f" | audio: {str(e)[:160]}").strip(" |")
         return None
 
 

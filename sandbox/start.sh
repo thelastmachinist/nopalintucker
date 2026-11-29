@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start everything (safe to run twice): Ollama (local model), the MCP server (tools), the GUI.
 # Launched by the Start menu shortcut. All three listen on 127.0.0.1 only.
-export PATH="$HOME/.local/ollama/bin:$PATH"
+export PATH="$HOME/.local/bin:$HOME/.local/ollama/bin:$PATH"   # deno (for yt-dlp) + ollama
 export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11535}"
 PORT="${TF_PORT:-8765}"
 MCP_PORT="${TF_MCP_PORT:-8766}"
