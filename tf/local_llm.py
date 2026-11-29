@@ -112,7 +112,8 @@ async def _run(messages, system, emit, max_steps=15):
             await session.initialize()
             listed = (await session.list_tools()).tools
             tool_defs = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
-                                                           "parameters": t.inputSchema}} for t in listed]
+                                                           "parameters": getattr(t, "input_schema", None) or getattr(t, "inputSchema", {})}}
+                         for t in listed]
             native = os.environ.get("TF_LOCAL_TOOLMODE", "auto") != "text"
             sys_msg = system if native else system + "\n\n" + _text_tool_prompt(tool_defs)
             msgs = [{"role": "system", "content": sys_msg}] + list(messages)
