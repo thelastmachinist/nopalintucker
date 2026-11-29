@@ -620,6 +620,18 @@ def youtube_search(query, limit=8):
              "date": e.get("upload_date")} for e in info.get("entries", [])]
 
 
+def youtube_channel_search(query, channel="@TuckerCarlson", limit=8):
+    """Search inside one YouTube channel (e.g. the subject's own channel, where original episodes live)."""
+    import yt_dlp
+    url = f"https://www.youtube.com/{channel}/search?query={urllib.parse.quote(query)}"
+    with yt_dlp.YoutubeDL(_ydl_opts(extract_flat=True, playlistend=int(limit))) as y:
+        info = y.extract_info(url, download=False)
+    name = info.get("channel") or info.get("uploader")
+    return [{"url": f"https://www.youtube.com/watch?v={e.get('id')}", "title": e.get("title"),
+             "channel": e.get("channel") or name, "duration_min": round((e.get("duration") or 0) / 60),
+             "date": e.get("upload_date")} for e in list(info.get("entries") or [])[:int(limit)]]
+
+
 def wikipedia(title):
     """Fetch a Wikipedia article's plain text into the archive (searchable). Good for timelines and leads to sources;
     cite the primary sources it points to, not Wikipedia itself, where you can."""

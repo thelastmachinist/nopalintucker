@@ -200,7 +200,7 @@ async def _run(messages, system, emit, max_steps=15, deadline=None):
                         return "(stopped: kept repeating the same tool call)"
                     t0 = time.time()
                     try:
-                        res = await session.call_tool(name, args)
+                        res = await session.call_tool(name, args, read_timeout_seconds=float(os.environ.get("TF_TOOL_TIMEOUT", "1500")))
                         text = "\n".join(getattr(b, "text", "") for b in getattr(res, "content", []) or [])
                     except Exception as e:
                         text = f"tool error: {e}"

@@ -158,25 +158,23 @@ def verify_quote(source_url, quote):
 
 
 def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: int = 0, quote: str = "",
-                timestamp: str = "", confidence: str = "medium", worker: str = "mcp",
-                original_publisher_reason: str = "") -> str:
+                timestamp: str = "", confidence: str = "medium", worker: str = "mcp") -> str:
     """Record a cited finding; it goes straight onto the Record timeline. source_url must be a primary source (clip,
     transcript, archived page, filing), ideally the timestamped link from search_archive. event_date = when it was said or
     happened (YYYY-MM-DD, or YYYY-MM / YYYY if that's all you know); not today's date. quote = exact words copied from
     the source; it is checked against the source text and rejected if it isn't there. Separate what was said (quote)
     from interpretation (claim)."""
     # primary sources only for what people said on video
+    # Only a person can add a channel to the original-publisher list (Settings), so an unattended model can't wave a
+    # commentary channel through.
     channel, is_video = _video_channel(source_url)
     note = ""
     if is_video and channel is not None and channel.lower() not in primary_channels():
-        if not original_publisher_reason.strip():
-            return (f"rejected: this video is from the channel {channel!r}, which isn't a known original publisher "
-                    f"(the subject's shows/networks). Commentary and reaction channels are not primary sources. Find the "
-                    f"original upload with youtube_search (look at the channel name) and collect_video that instead. Only "
-                    f"if {channel!r} really is the original publisher (e.g. the guest's own show), call add_finding "
-                    f"again with original_publisher_reason explaining why.")
-        confidence = "low"
-        note = f" [video channel: {channel}; marked original publisher because: {original_publisher_reason.strip()[:200]}]"
+        return (f"rejected: this video is from the channel {channel!r}, which isn't a known original publisher (the "
+                f"subject's own shows/networks). Re-uploads, commentary and reaction channels are not primary sources. "
+                f"Use youtube_search and pick a result with original_publisher=true, then collect_video it. If {channel!r} "
+                f"really is the original publisher (e.g. the guest's own show), create_ticket asking a person to add it "
+                f"to the original-publisher list in Settings.")
     # no duplicates
     norm = lambda s: re.sub(r"[^a-z0-9 ]", "", (s or "").lower())
     for f in db.list_findings(limit=5000):
@@ -303,6 +301,15 @@ def youtube_search(query: str, limit: int = 8) -> str:
     except Exception as e:
         return f"error: {type(e).__name__}: {e}"
     prim = primary_channels()
+    # original episodes often don't surface in general search: also search the subject's own channel(s)
+    seen = {r["url"] for r in rows}
+    for ch in [c.strip() for c in os.environ.get("TF_SUBJECT_CHANNELS", "@TuckerCarlson").split(",") if c.strip()]:
+        try:
+            for r in osint.youtube_channel_search(query, ch, limit):
+                if r["url"] not in seen:
+                    rows.append(r); seen.add(r["url"])
+        except Exception:
+            pass
     for r in rows:
         r["original_publisher"] = (r.get("channel") or "").lower() in prim
     rows.sort(key=lambda r: not r["original_publisher"])
