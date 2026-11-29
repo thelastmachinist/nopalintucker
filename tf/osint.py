@@ -209,7 +209,9 @@ def youtube(url, limit=50, subs=False, transcribe=False, engine="parakeet"):
             date = f"{date[:4]}-{date[4:6]}-{date[6:]}"
         db.upsert_source(vurl, "youtube", e.get("title"), date, text_path,
                          {"channel": e.get("channel") or info.get("channel"), "duration": e.get("duration")})
-        out.append({"url": vurl, "title": e.get("title"), "subs": bool(text_path)})
+        out.append({"url": vurl, "title": e.get("title"), "channel": e.get("channel") or info.get("channel"),
+                    "date": date, "duration_min": round((e.get("duration") or info.get("duration") or 0) / 60),
+                    "subs": bool(text_path)})
     return out
 
 

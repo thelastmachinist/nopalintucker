@@ -1,6 +1,7 @@
 """Make sense of the pile: quote search with citations, spaCy entities, the guest graph."""
 import collections
 import csv
+import json
 import os
 import re
 
@@ -51,8 +52,12 @@ def read_text(source_id, start=0, n=80):
     if not s or not s.get("text_path"):
         return None
     lines = open(s["text_path"], encoding="utf-8", errors="replace").read().splitlines()
-    return {"source": s["url"], "title": s["title"], "total_lines": len(lines),
-            "lines": lines[start:start + n]}
+    try:
+        meta = json.loads(s.get("meta") or "{}")
+    except ValueError:
+        meta = {}
+    return {"source": s["url"], "title": s["title"], "channel": meta.get("channel"), "published": s.get("published"),
+            "kind": s.get("kind"), "total_lines": len(lines), "lines": lines[start:start + n]}
 
 
 # --------------------------------------------------------------------- spaCy

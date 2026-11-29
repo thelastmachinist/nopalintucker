@@ -138,6 +138,11 @@ def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: in
     if check == "mismatch":
         return ("rejected: that quote isn't in the source text. Copy the exact words from read_source/search_archive "
                 "(or leave quote empty and describe it in the claim).")
+    # words in quotation marks inside the claim must be real words from the source too
+    for phrase in re.findall(r'["“]([^"”]{3,200})["”]', claim or ""):
+        if len(_words(phrase)) >= 2 and verify_quote(source_url, phrase) == "mismatch":
+            return (f"rejected: the claim puts \"{phrase}\" in quotation marks, but those words are not in the source. "
+                    "Use the exact words, or drop the quotation marks and paraphrase.")
     try:
         fid = db.add_finding(claim, source_url, ticket_id or None, timestamp or None, quote or None, confidence, worker,
                              event_date or None, reviewed=False, quote_check=check)
