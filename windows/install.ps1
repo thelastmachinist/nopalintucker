@@ -15,7 +15,9 @@ param(
     [string]$Base     = "Ubuntu-24.04",
     [int]$Port        = 8765
 )
-$ErrorActionPreference = "Stop"
+# Not "Stop": Windows PowerShell treats any stderr from wsl.exe (apt/pip warnings) as an error.
+# Exit codes are checked explicitly instead.
+$ErrorActionPreference = "Continue"
 $env:WSL_UTF8 = "1"
 
 function Test-Distro($name) { (wsl.exe -l -q) -replace "`0", "" | Where-Object { $_.Trim() -eq $name } }
@@ -29,9 +31,10 @@ if (Test-Distro $Distro) {
 }
 
 Write-Host "Running setup inside the sandbox (as root) ..."
+# Pass the script as base64 on the command line: piping text from Windows PowerShell can prepend a BOM.
 $script = (Get-Content -Raw (Join-Path $PSScriptRoot "..\sandbox\setup-inside.sh")) -replace "`r`n", "`n"
-$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$script | wsl.exe -d $Distro -u root -- bash -s -- $Repo
+$b64 = [Convert]::ToBase64String([System.Text.UTF8Encoding]::new($false).GetBytes($script))
+wsl.exe -d $Distro -u root -- bash -c "echo $b64 | base64 -d > /tmp/setup.sh && bash /tmp/setup.sh '$Repo'; rc=`$?; rm -f /tmp/setup.sh; exit `$rc"
 if ($LASTEXITCODE -ne 0) { throw "setup inside the sandbox failed ($LASTEXITCODE)" }
 
 Write-Host "Restarting the sandbox so the lockdown in /etc/wsl.conf applies ..."

@@ -44,6 +44,6 @@ echo "== python env (a few minutes the first time)"
 [ -d $H/venv ] || sudo -u $U python3 -m venv $H/venv
 sudo -u $U $H/venv/bin/pip install -q --upgrade pip
 sudo -u $U $H/venv/bin/pip install -q -r $H/nopalintucker/requirements.txt
-sudo -u $U $H/venv/bin/python -m spacy download -q en_core_web_sm >/dev/null
+sudo -u $U $H/venv/bin/python -m spacy download en_core_web_sm >/dev/null
 
 echo "== done"
