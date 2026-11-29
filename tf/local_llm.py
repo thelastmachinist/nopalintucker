@@ -63,10 +63,12 @@ How to research a company or business connection:
    claim and use confidence medium or low.
 5. Videos and transcripts are rarely needed. Only collect_video (transcribe=false unless you truly need the words)
    if the ticket is about something said on air, and only from the original publisher.
-6. File each solid fact with add_finding: careful claim, source_url, event_date (when it happened: filing date,
-   announcement date, deal date), confidence. One fact per finding. Name the companies and people precisely.
-7. Don't bulk-collect. The ticket is done when findings answer its question. Anything you can't resolve:
-   create_ticket with parent_id set to this ticket, small and specific.
+6. File each solid fact with add_finding: careful claim, source_url, event_date, confidence. One fact per finding.
+   Name the companies and people precisely; every name in the claim must appear in that source (it's checked).
+   event_date = when it happened (deal, filing, announcement date). For an ongoing state ("X owns Y"), use the date
+   the source reports it as of (usually its publication date), not a founding date. Wikipedia/news = medium at most.
+7. Don't bulk-collect. Cover EVERY part of the ticket's question. A ticket is done only when findings answer it;
+   for any part you can't answer, create_ticket with parent_id set to this ticket, small and specific.
 8. Finish with resolve_ticket: "done" with a one-paragraph summary, or "stuck" saying what's missing.
 """ + RULES
 

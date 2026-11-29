@@ -111,6 +111,9 @@ def resolve_ticket(ticket_id: int, status: str, resolution: str) -> str:
     """Close out a ticket. status: done (answered, with findings), stuck (couldn't answer; say what's missing), wontfix, or open (release it)."""
     if status not in ("done", "stuck", "wontfix", "open"):
         return "status must be done, stuck, wontfix or open"
+    if status == "done" and not db.list_findings(ticket_id):
+        return ("rejected: no findings are filed on this ticket, so it isn't done. File findings with add_finding, or "
+                "resolve it as \"stuck\" and say what's missing.")
     db.set_status(ticket_id, status, resolution)
     return f"ticket #{ticket_id} -> {status}"
 
@@ -127,11 +130,8 @@ def _words(s):
     return re.findall(r"[a-z0-9']+", s.lower().replace("’", "'"))
 
 
-def verify_quote(source_url, quote):
-    """'verified' if the quote's words appear in the source text, 'mismatch' if we have the text and they don't,
-    'unchecked' if there's no text to check against. Fuzzy on purpose: auto-captions are messy."""
-    if not quote:
-        return None
+def source_text(source_url):
+    """The text we have (or can fetch) for a source URL, or None."""
     base = re.sub(r"(&t=\d+s|#start/.*)$", "", source_url)
     con = db.connect()
     row = con.execute("select text_path from sources where url in (?, ?) and text_path is not null", (source_url, base)).fetchone()
@@ -146,6 +146,45 @@ def verify_quote(source_url, quote):
                 db.upsert_source(base, "web", base, None, path, {})
         except Exception:
             text = None
+    return text
+
+
+# Records and the entities' own channels; anything else (Wikipedia, news, blogs) is capped at medium confidence.
+PRIMARY_HOSTS = ["sec.gov", "courtlistener.com", "uscourts.gov", "opencorporates.com", "uspto.gov", "fec.gov",
+                 "irs.gov", "propublica.org", "archive.org", "tuckercarlson.com", "dailycaller.com", "foxnews.com",
+                 "youtube.com", "sos.state", "sunbiz.org", "delaware.gov", "maine.gov", "littlesis.org"]
+
+_NAME_STOP = {"The", "A", "An", "In", "On", "At", "By", "For", "Of", "And", "He", "She", "It", "They", "His", "Her",
+              "Their", "This", "That", "These", "According", "January", "February", "March", "April", "May", "June",
+              "July", "August", "September", "October", "November", "December", "Inc", "LLC", "Corp", "Co", "Ltd",
+              "Mr", "Ms", "Mrs", "Dr", "SEC", "US", "U.S", "American", "Form", "Filing"}
+
+
+def _names(claim):
+    """Proper names in a claim (multi-word capitalized phrases and single distinctive names), minus parenthetical
+    abbreviations like (TCN) and generic words. Deliberately simple: it only has to catch claims about entities the
+    source never mentions."""
+    c = re.sub(r"\([A-Z]{2,6}\)", " ", claim or "")
+    c = re.sub(r'["\u201c\u201d]', " ", c)
+    found = []
+    for m in re.finditer(r"\b([A-Z][a-zA-Z&'.-]+(?:\s+(?:of|and|&|the|for|de)?\s*[A-Z][a-zA-Z&'.-]+)*)", c):
+        name = m.group(1).strip(" .'-")
+        words = [w for w in name.split() if w not in _NAME_STOP]
+        if not words:
+            continue
+        name = " ".join(words)
+        if len(name) < 4 or name in found:
+            continue
+        found.append(name)
+    return found
+
+
+def verify_quote(source_url, quote, text=None):
+    """'verified' if the quote's words appear in the source text, 'mismatch' if we have the text and they don't,
+    'unchecked' if there's no text to check against. Fuzzy on purpose: auto-captions are messy."""
+    if not quote:
+        return None
+    text = text if text is not None else source_text(source_url)
     if not text:
         return "unchecked"
     q, t = _words(quote), _words(text)
@@ -181,13 +220,24 @@ def add_finding(claim: str, source_url: str, event_date: str = "", ticket_id: in
         if (re.sub(r"(&t=\d+s|#start/.*)$", "", f["source_url"]) == re.sub(r"(&t=\d+s|#start/.*)$", "", source_url)
                 and difflib.SequenceMatcher(None, norm(f["claim"]), norm(claim)).ratio() > 0.85):
             return f"rejected: finding #{f['id']} already records this from the same source"
-    check = verify_quote(source_url, quote) if quote else None
+    text = source_text(source_url)
+    # grounding: every company/person/organization named in the claim must appear in the source
+    if text:
+        missing = [n for n in _names(claim) if n.lower() not in text.lower()]
+        if missing:
+            return (f"rejected: the source doesn't mention {', '.join(repr(m) for m in missing)}. Only claim what this "
+                    f"source actually shows; find a source that names them (or drop them from the claim).")
+    # secondary sources (encyclopedias, news, aggregators) top out at medium; primary records can be high
+    host = re.sub(r"^www\.", "", (re.match(r"https?://([^/]+)", source_url) or [None, ""])[1].lower())
+    if confidence == "high" and not any(host == d or host.endswith("." + d) for d in PRIMARY_HOSTS):
+        confidence = "medium"
+    check = verify_quote(source_url, quote, text) if quote else None
     if check == "mismatch":
         return ("rejected: that quote isn't in the source text. Copy the exact words from read_source/search_archive "
                 "(or leave quote empty and describe it in the claim).")
     # words in quotation marks inside the claim must be real words from the source too
     for phrase in re.findall(r'["“]([^"”]{3,200})["”]', claim or ""):
-        if len(_words(phrase)) >= 2 and verify_quote(source_url, phrase) == "mismatch":
+        if len(_words(phrase)) >= 2 and verify_quote(source_url, phrase, text) == "mismatch":
             return (f"rejected: the claim puts \"{phrase}\" in quotation marks, but those words are not in the source. "
                     "Use the exact words, or drop the quotation marks and paraphrase.")
     try:
