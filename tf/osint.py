@@ -416,15 +416,31 @@ def edgar(query='"Tucker Carlson"', forms=None, start=None, end=None):
     if start and end:
         params.update({"dateRange": "custom", "startdt": start, "enddt": end})
     data = _get("https://efts.sec.gov/LATEST/search-index", params=params).json()
+    terms = [t for t in re.findall(r'"([^"]+)"', query)] or [query]
     out = []
-    for h in data.get("hits", {}).get("hits", []):
+    for i, h in enumerate(data.get("hits", {}).get("hits", [])):
         src = h["_source"]
         adsh, _, fname = h["_id"].partition(":")
         cik = (src.get("ciks") or ["0"])[0].lstrip("0")
         url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{adsh.replace('-', '')}/{fname}"
         title = f"{src.get('form')} — {', '.join(src.get('display_names', []))}"
-        db.upsert_source(url, "filing", title, src.get("file_date"), None, {"form": src.get("form")})
-        out.append({"url": url, "title": title, "date": src.get("file_date")})
+        row = {"url": url, "title": title, "date": src.get("file_date")}
+        text_path = None
+        if i < 5:  # collect the top hits so they can be read and quoted right away
+            text_path = _fetch_page_text(url, f"sec_{adsh}_{fname}")
+            if text_path:
+                flat = re.sub(r"\s+", " ", open(text_path, encoding="utf-8", errors="replace").read())
+                for t in terms:
+                    j = flat.lower().find(t.lower())
+                    if j >= 0:
+                        row["excerpt"] = flat[max(0, j - 200): j + 300]
+                        break
+                time.sleep(0.3)  # SEC fair-access: stay well under 10 requests/second
+        sid = db.upsert_source(url, "filing", title, src.get("file_date"), text_path, {"form": src.get("form")})
+        row["source_id"] = sid
+        row["next"] = ("quote words from 'excerpt' or read_source(source_id)" if text_path
+                       else "collect_page(url) to read it")
+        out.append(row)
     return out
 
 

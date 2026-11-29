@@ -313,10 +313,13 @@ def read_source(source_id: int, start_line: int = 0, n_lines: int = 100) -> str:
             why = json.loads(s.get("meta") or "{}").get("transcript_error", "")
         except ValueError:
             pass
-    return (f"no transcript/text for source #{source_id}" + (f" ({why})" if why else "") +
-            ". Don't retry this. Options: a different upload (prefer original_publisher=true in youtube_search), the "
-            "podcast version (run_collector podcast with the show's RSS feed, transcribe=true), or a transcript page "
-            "(web_search for a transcript, then collect_page).")
+    if not s:
+        return (f"there is no source #{source_id}. Source ids come from list_sources or from search/collect results "
+                f"(field 'source_id'); they are not SEC CIK numbers.")
+    if s.get("kind") in ("youtube", "podcast", "media"):
+        return (f"no transcript for source #{source_id}" + (f" ({why})" if why else "") + ". Don't retry. Try another "
+                "upload (original_publisher=true), the podcast feed, or a transcript page (web_search + collect_page).")
+    return f"no text saved for source #{source_id} yet: collect_page(\"{s['url']}\") first, then read_source again."
 
 
 def top_entities(label: str = "", limit: int = 40) -> str:
