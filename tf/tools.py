@@ -159,7 +159,12 @@ PRIMARY_HOSTS = ["sec.gov", "courtlistener.com", "uscourts.gov", "opencorporates
 _NAME_STOP = {"The", "A", "An", "In", "On", "At", "By", "For", "Of", "And", "He", "She", "It", "They", "His", "Her",
               "Their", "This", "That", "These", "According", "January", "February", "March", "April", "May", "June",
               "July", "August", "September", "October", "November", "December", "Inc", "LLC", "Corp", "Co", "Ltd",
-              "Mr", "Ms", "Mrs", "Dr", "SEC", "US", "U.S", "American", "Form", "Filing"}
+              "Mr", "Ms", "Mrs", "Dr", "SEC", "US", "U.S", "American", "Form", "Filing",
+              # roles and titles aren't entities ("Executive Officer, Director and Promoter of ...")
+              "Executive", "Officer", "Officers", "Director", "Directors", "Promoter", "Chairman", "Chair", "President",
+              "Founder", "Co-founder", "Cofounder", "CEO", "CFO", "COO", "Member", "Manager", "Managing", "Partner",
+              "General", "Owner", "Investor", "Board", "Agent", "Registered", "Secretary", "Treasurer", "Host",
+              "Editor", "Chief", "Vice", "Senior", "Contributor", "Shareholder", "Majority", "Minority"}
 
 
 def _names(claim):
@@ -169,15 +174,17 @@ def _names(claim):
     c = re.sub(r"\([A-Z]{2,6}\)", " ", claim or "")
     c = re.sub(r'["\u201c\u201d]', " ", c)
     found = []
-    for m in re.finditer(r"\b([A-Z][a-zA-Z&'.-]+(?:\s+(?:of|and|&|the|for|de)?\s*[A-Z][a-zA-Z&'.-]+)*)", c):
-        name = m.group(1).strip(" .'-")
-        words = [w for w in name.split() if w not in _NAME_STOP]
-        if not words:
-            continue
-        name = " ".join(words)
-        if len(name) < 4 or name in found:
-            continue
-        found.append(name)
+    for m in re.finditer(r"\b([A-Z][a-zA-Z&'.-]+(?:\s+&?\s*[A-Z][a-zA-Z&'.-]+)*)", c):
+        # split each capitalized run at role/stop words, so "Executive Officer Daily Caller" -> "Daily Caller"
+        chunk = []
+        for w in m.group(1).split() + [None]:
+            if w is None or w.strip(",.'") in _NAME_STOP:
+                name = " ".join(chunk).strip(" .,'-")
+                if len(name) >= 4 and name not in found:
+                    found.append(name)
+                chunk = []
+            else:
+                chunk.append(w)
     return found
 
 
