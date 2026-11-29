@@ -117,6 +117,13 @@ def api_ticket_new():
     return jsonify({"id": tid})
 
 
+@app.post("/api/seed")
+def api_seed():
+    from .seed import SEED
+    ids = [db.create_ticket(t, b, k, p, "seed") for t, b, k, p in SEED]
+    return jsonify({"created": len(ids)})
+
+
 @app.get("/api/tickets/<int:tid>")
 def api_ticket(tid):
     return jsonify({"ticket": db.get_ticket(tid), "findings": db.list_findings(tid)})

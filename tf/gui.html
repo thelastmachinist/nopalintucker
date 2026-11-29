@@ -173,6 +173,7 @@ $('#nav').onclick = e => { const b=e.target.closest('button'); if(!b) return;
 async function loadBoard(){
   const ts = await api('/api/tickets'); const cols={open:[],claimed:[],stuck:[],done:[]};
   ts.forEach(t=>(cols[t.status]||cols.done).push(t));
+  if(!ts.length){ $('#cols').innerHTML = `<div class="panel" style="grid-column:1/-1"><h3 style="margin-top:0">No tickets yet</h3><p class="muted">Load the starter tickets (TV archive index, YouTube captions, the Cooper and Fuentes interviews, Daily Caller archive, courts, money), or make your own.</p><button class="btn" onclick="api('/api/seed',{}).then(r=>{toast(r.created+' tickets added');loadBoard()})">Load starter tickets</button></div>`; return; }
   $('#cols').innerHTML = Object.entries(cols).map(([s,list])=>`<div class="col"><h2>${s} (${list.length})</h2>${
     list.map(t=>`<div class="card p${t.priority}" onclick="showTicket(${t.id})"><b>${esc(t.title)}</b><span class="meta">#${t.id} · ${esc(t.kind)} · p${t.priority}${t.claimed_by&&s==='claimed'?' · '+esc(t.claimed_by):''}</span></div>`).join('')}</div>`).join('');
 }
